@@ -37,10 +37,9 @@ package enum HTTP {
     }
 
     /// POST a JSON body, with the same outcomes as `get`.
-    package static func post(_ url: URL, json: [String: Any], headers: [String: String] = [:], authHint: String) async -> Result<Data, FetchFailure> {
+    package static func post(_ url: URL, json: [String: Any], authHint: String) async -> Result<Data, FetchFailure> {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: json)
         return await send(request, authHint: authHint)
@@ -88,11 +87,12 @@ package enum Parse {
     private static let iso = ISO8601DateFormatter()
 
     /// ISO 8601 with any number of fractional digits, which
-    /// ISO8601DateFormatter does not reliably accept.
+    /// ISO8601DateFormatter does not reliably accept. The epoch, like
+    /// `epochDate`'s zero, stands for no date.
     package static func isoDate(_ value: Any?) -> Date? {
         guard let string = value as? String else { return nil }
         let trimmed = string.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-        return iso.date(from: trimmed)
+        return iso.date(from: trimmed).flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
     }
 
     package static func epochDate(_ value: Any?) -> Date? {

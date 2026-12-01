@@ -59,13 +59,13 @@ private let now = Date(timeIntervalSince1970: 1_789_873_000)
 
 @Test func antigravityParsesGroups() throws {
     let json = """
-    {"groups": [
-      {"displayName": "Gemini Models", "buckets": [
-        {"bucketId": "gemini-weekly", "window": "weekly", "resetTime": "2026-12-01T04:39:56Z", "remainingFraction": 0.75},
-        {"bucketId": "gemini-5h", "window": "5h", "resetTime": "2026-11-24T09:39:56.123Z", "remainingFraction": 0.1}]},
-      {"displayName": "Claude and GPT models", "buckets": [
-        {"bucketId": "3p-5h", "window": "5h", "resetTime": "2026-11-24T09:52:08Z", "remainingFraction": 1},
-        {"bucketId": "3p-daily", "window": "daily", "disabled": true}]}]}
+    {"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [
+      {"name": "Gemini Models", "buckets": [
+        {"id": "gemini-weekly", "window": "weekly", "reset_time": "2026-12-01T04:39:56Z", "remaining_fraction": 0.75},
+        {"id": "gemini-5h", "window": "5h", "reset_time": "2026-11-24T09:39:56.123Z", "remaining_fraction": 0.1}]},
+      {"name": "Claude and GPT models", "buckets": [
+        {"id": "3p-5h", "window": "5h", "reset_time": "1970-01-01T00:00:00Z", "remaining_fraction": 1},
+        {"id": "3p-daily", "window": "daily", "disabled": true}]}]}}}
     """
     let snapshot = try #require(AntigravityProvider.parse(Data(json.utf8), now: now))
     #expect(snapshot.limits.map(\.label) == ["Gemini Session", "Gemini Weekly", "Claude and GPT Session"])
@@ -76,10 +76,10 @@ private let now = Date(timeIntervalSince1970: 1_789_873_000)
     #expect(stacked.top == snapshot.limits[0] && stacked.bottom == snapshot.limits[1] && !stacked.replacesWeekly)
     #expect(snapshot.limits[0].windowSeconds == 5 * 3600 && snapshot.limits[1].windowSeconds == 7 * 86400)
     #expect(snapshot.limits[0].resetsAt == Parse.isoDate("2026-11-24T09:39:56Z"))
-    #expect(AntigravityProvider.parse(Data(#"{"groups": []}"#.utf8), now: now) == nil)
-    #expect(AntigravityProvider.parsePlan(Data(#"{"currentTier": {"id": "free-tier"}, "paidTier": {"name": "Google AI Pro"}}"#.utf8)) == "Google AI Pro")
-    #expect(AntigravityProvider.parsePlan(Data(#"{"currentTier": {"id": "free-tier"}}"#.utf8)) == "Free")
-    #expect(AntigravityProvider.parsePlan(Data(#"{"error": {}}"#.utf8)) == nil)
+    // An unused window's reset is the epoch.
+    #expect(snapshot.limits[2].resetsAt == nil)
+    #expect(AntigravityProvider.parse(Data(#"{"command": {"data": {"groups": []}}}"#.utf8), now: now) == nil)
+    #expect(AntigravityProvider.parse(Data(#"{"status": "ERROR", "error": "authentication failed or timed out"}"#.utf8), now: now) == nil)
 }
 
 @Test func planNames() {
