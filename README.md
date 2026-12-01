@@ -116,10 +116,10 @@ minutes, never inside a server cooldown, and once for all the agents that
 ask at the same moment, while the rest wait for what it saves. A box where
 nobody asks makes no requests.
 
-It only reads the credentials Claude Code, Codex, and the Antigravity CLI
-keep on the box, `~/.claude/.credentials.json`, `~/.codex/auth.json`, and
-`~/.gemini/antigravity-cli/antigravity-oauth-token`, and never renews them,
-like Passive mode. There are no logins of its own.
+It only reads the credentials Claude Code and Codex keep on the box,
+`~/.claude/.credentials.json` and `~/.codex/auth.json`, and never renews
+them, like Passive mode. Antigravity's numbers come from running `agy`, as
+on a Mac. There are no logins of its own.
 
 It keeps itself current like every dittofleet CLI: once a day, after a
 command run in a terminal, it installs a newer release if there is one.
@@ -151,8 +151,10 @@ credentials your CLIs already have:
   hour, since the one stored with the token can predate an upgrade.
 - **Codex**: the token the Codex CLI keeps in `~/.codex/auth.json`, against
   the endpoint behind `/status`.
-- **Antigravity**: the token the Antigravity CLI (`agy`) keeps in the
-  keychain (or `~/.gemini/antigravity-cli/antigravity-oauth-token`), against the endpoint behind its `/usage`. Its models share
+- **Antigravity**: the Antigravity CLI itself, `agy -p /usage --output-format
+  json` from `~/.local/bin`, which answers without a model turn or any
+  quota spent, and renews its own login when it has to. There is no plan
+  name, since the CLI doesn't print one. Its models share
   limits in groups, one for Gemini and one for Claude and GPT, each with a
   session and a weekly limit. The menu bar leads with Gemini's, and Stacked
   puts Gemini's session over its weekly.
@@ -174,11 +176,6 @@ alone unless the server rejects it, so the two do not rotate the refresh
 token out from under each other. When the refresh token itself has been
 revoked, the menu says to sign in again with `claude login`.
 
-The Antigravity CLI's token lasts only an hour. Its Passive mode works the
-same way: turned off, Headroom renews an expired token by running `agy
-models` (from `~/.local/bin`), which spends no quota, and the CLI stores
-the new token itself.
-
 Codex's token is only ever read. When it expires the menu says so, and the
 numbers come back the next time you use Codex.
 
@@ -194,8 +191,8 @@ going back to them discards the separate login.
 
 ## Staying out of trouble
 
-The endpoints are unofficial, and Claude's usage one has a very small request
-quota. So headroom:
+Claude's and Codex's endpoints are unofficial, and Claude's usage one has a
+very small request quota. So headroom:
 
 - refreshes every 5 minutes, plus when you open the menu (at most once per
   30 seconds), after wake, and when a window rolls over;

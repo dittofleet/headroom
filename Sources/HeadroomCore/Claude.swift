@@ -139,16 +139,16 @@ package actor PlanLookup {
     /// By the account the tokens are stored as.
     private var asked: [String: Asked] = [:]
 
-    /// Nil until `ask` has answered, in which case the stored plan is the
-    /// best there is. Claude's profile unless told otherwise.
-    package func plan(for account: String, token: String, scopes: [String] = [], ask: @Sendable (String) async -> String? = { await PlanLookup.ask(token: $0) }) async -> String? {
+    /// Nil until the profile has answered, in which case the stored plan is
+    /// the best there is.
+    package func plan(for account: String, token: String, scopes: [String]) async -> String? {
         // A token without the profile scope would only be refused.
         guard scopes.isEmpty || scopes.contains("user:profile") else { return nil }
         let last = asked[account, default: Asked()]
         guard !last.asking, token != last.token || Date() >= last.next else { return last.plan }
         asked[account, default: Asked()].asking = true
         asked[account]?.token = token
-        let answer = await ask(token)
+        let answer = await Self.ask(token: token)
         asked[account]?.asking = false
         if let answer { asked[account]?.plan = answer }
         asked[account]?.next = Date().addingTimeInterval(answer == nil ? Self.retryAfter : Self.askAgainAfter)
