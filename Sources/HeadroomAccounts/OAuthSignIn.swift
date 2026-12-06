@@ -114,26 +114,16 @@ extension OAuthClient {
         case .codex:
             guard let root = Parse.object(data) else { return nil }
             guard let accessToken = root["access_token"] as? String, !accessToken.isEmpty else { return nil }
-            let idClaims = (root["id_token"] as? String).flatMap(Self.jwtClaims)
+            let idClaims = (root["id_token"] as? String).flatMap(Parse.jwtClaims)
             let auth = idClaims?["https://api.openai.com/auth"] as? [String: Any]
             return AccountTokens(
                 accessToken: accessToken,
                 refreshToken: (root["refresh_token"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? old?.refreshToken,
-                expiresAt: Self.jwtClaims(accessToken).flatMap { Parse.epochDate($0["exp"]) },
+                expiresAt: Parse.jwtClaims(accessToken).flatMap { Parse.epochDate($0["exp"]) },
                 scopes: old?.scopes ?? scopes,
                 accountID: auth?["chatgpt_account_id"] as? String ?? old?.accountID,
                 email: idClaims?["email"] as? String ?? old?.email
             )
         }
-    }
-
-    /// The claims of a JWT, unverified: they only say which account and
-    /// until when, and the server checks the token itself.
-    static func jwtClaims(_ token: String) -> [String: Any]? {
-        let parts = token.split(separator: ".")
-        guard parts.count == 3 else { return nil }
-        var payload = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
-        return Data(base64Encoded: payload).flatMap(Parse.object)
     }
 }

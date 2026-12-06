@@ -211,13 +211,14 @@ enum Preferences {
         set { UserDefaults.standard.set(newValue, forKey: "menuBarLimits") }
     }
 
-    /// Other Claude Code directories, by the account id each is shown as.
+    /// Other CLI directories, by the account id each is shown as. Under the
+    /// key from when they were only Claude Code's.
     static var directories: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: "claudeDirectories") as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: "claudeDirectories") }
     }
 
-    /// Claude Code directories removed in Settings, which finding them in
+    /// CLI directories removed in Settings, which finding them in
     /// the home folder doesn't add back.
     static var removedDirectories: [String] {
         get { UserDefaults.standard.stringArray(forKey: "removedClaudeDirectories") ?? [] }
@@ -238,7 +239,7 @@ let hiddenChoice = "Hidden"
 /// draws them, so the two can't drift apart.
 enum MenuEntry {
     case view(NSView)
-    case action(title: String, selector: Selector, key: String = "", tag: Int = 0)
+    case action(title: String, selector: Selector, key: String = "")
 }
 
 /// The parts of the menu that don't come from the engine.
@@ -259,10 +260,6 @@ func menuEntries(engine: Engine, chrome: MenuChrome, now: Date) -> [MenuEntry] {
     for group in menuViews(engine: engine, now: now, showPace: chrome.showPace, remaining: chrome.showRemaining) {
         entries += group.map(MenuEntry.view)
         entries.append(.view(SeparatorView()))
-    }
-    // One per provider: the page shows whoever the browser is logged in as.
-    for (index, service) in appServices.enumerated() where service.borrowed.usageURL != nil {
-        entries.append(.action(title: "Open \(service.name) Usage Page", selector: #selector(AppDelegate.openUsagePage(_:)), tag: index))
     }
     entries.append(.action(title: "Settings…", selector: #selector(AppDelegate.openSettings), key: ","))
     entries.append(.view(SeparatorView()))
@@ -287,7 +284,7 @@ func menuViews(engine: Engine, now: Date, showPace: Bool, remaining: Bool) -> [[
         let detail: HeaderView.Detail = fetching ? .text("Updating…") : state.snapshot.map { .age(since: $0.fetchedAt) } ?? .text("No data")
 
         let email = (provider as? MacAccount)?.email
-        var views: [NSView] = [HeaderView(name: provider.name, plan: state.snapshot?.plan, email: email.map { (provider.id, $0) }, detail: detail, now: now, detailIsProblem: stale && !fetching)]
+        var views: [NSView] = [HeaderView(name: provider.name, plan: state.snapshot?.plan, email: email.map { (provider.id, $0) }, usageURL: provider.usageURL, detail: detail, now: now, detailIsProblem: stale && !fetching)]
         views += (state.snapshot?.limits ?? []).map { LimitRowView(limit: $0, now: now, stale: stale, showPace: showPace, remaining: remaining) }
         if let notice = state.notice(at: now) {
             views.append(NoticeView(text: notice))
@@ -394,11 +391,14 @@ final class HeaderView: NSView, Ticking {
     private let title: NSAttributedString
     /// The account's id and who it is logged in as, shown once clicked.
     private let email: (account: String, address: String)?
+    /// Opened by the arrow at the end. The page shows whoever the browser is
+    /// logged in as.
+    private let usageURL: URL?
     private let detail: Detail
     private let detailAttributes: [NSAttributedString.Key: Any]
     var now: Date { didSet { needsDisplay = true } }
 
-    init(name: String, plan: String?, email: (account: String, address: String)?, detail: Detail, now: Date, detailIsProblem: Bool) {
+    init(name: String, plan: String?, email: (account: String, address: String)?, usageURL: URL?, detail: Detail, now: Date, detailIsProblem: Bool) {
         let title = NSMutableAttributedString(string: name, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor,
         ])
@@ -409,6 +409,7 @@ final class HeaderView: NSView, Ticking {
         }
         self.title = title
         self.email = email
+        self.usageURL = usageURL
         self.detail = detail
         self.detailAttributes = [
             // Even digits, so a ticking age doesn't wobble.
@@ -428,8 +429,12 @@ final class HeaderView: NSView, Ticking {
         case .age(let date): text = Format.age(date, now: now)
         }
         let drawn = NSAttributedString(string: text, attributes: detailAttributes)
-        let detailWidth = drawn.size().width
+        let link = linkRect
+        let detailWidth = drawn.size().width + (link.map { $0.width + 6 } ?? 0)
         drawn.draw(at: NSPoint(x: bounds.width - MenuMetrics.inset - detailWidth, y: 4))
+        if let link, let arrow = Self.arrow {
+            arrow.draw(in: link)
+        }
         let title = NSMutableAttributedString(attributedString: title)
         if let email, Self.revealed.contains(email.account) {
             title.append(NSAttributedString(string: "  \(email.address)", attributes: [
@@ -442,8 +447,26 @@ final class HeaderView: NSView, Ticking {
                    options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
-    /// Shows or hides who the account is logged in as.
+    private static let arrow: NSImage? = {
+        let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            .applying(.init(hierarchicalColor: .tertiaryLabelColor))
+        return NSImage(systemSymbolName: "arrow.up.forward", accessibilityDescription: "Open usage page")?
+            .withSymbolConfiguration(configuration)
+    }()
+
+    private var linkRect: NSRect? {
+        guard usageURL != nil, let size = Self.arrow?.size else { return nil }
+        return NSRect(x: bounds.width - MenuMetrics.inset - size.width, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+    }
+
+    /// Opens the usage page from the arrow, or shows or hides who the
+    /// account is logged in as.
     override func mouseUp(with event: NSEvent) {
+        if let usageURL, let link = linkRect, link.insetBy(dx: -6, dy: -6).contains(convert(event.locationInWindow, from: nil)) {
+            enclosingMenuItem?.menu?.cancelTracking()
+            NSWorkspace.shared.open(usageURL)
+            return
+        }
         guard let email else { return }
         if Self.revealed.remove(email.account) == nil { Self.revealed.insert(email.account) }
         needsDisplay = true

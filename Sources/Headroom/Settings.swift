@@ -83,18 +83,20 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    func passiveMode(_ service: MacService) -> Binding<Bool> {
+    /// For the CLI's login shown as account `id`.
+    func passiveMode(_ id: String) -> Binding<Bool> {
         Binding {
-            LoginPreferences.isPassive(service.id)
+            LoginPreferences.isPassive(id)
         } set: {
-            LoginPreferences.setPassive(service.id, $0)
+            LoginPreferences.setPassive(id, $0)
             self.changed()
         }
     }
 
-    /// The service's logins of Headroom's own and other directories.
-    func numbered(_ service: MacService) -> [MacAccount] {
-        accounts.filter { service.number($0.id) != nil }
+    /// The service's accounts in the menu: its CLI's credentials, its logins
+    /// of Headroom's own and other directories.
+    func logins(_ service: MacService) -> [MacAccount] {
+        accounts.filter { $0.id == service.id || service.number($0.id) != nil }
     }
 
     func logOut(_ account: MacAccount) {
@@ -134,39 +136,45 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    /// Adds Claude Code's login in another directory, once there is one.
+    /// Adds the CLI's login in another directory, once there is one.
     func addDirectory(_ service: MacService) {
+        guard let kind = service.directories else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.showsHiddenFiles = true
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-        panel.message = "Choose the folder CLAUDE_CONFIG_DIR points Claude Code at"
+        panel.message = "Choose the folder \(kind.variable) points the \(service.cli) at"
         panel.prompt = "Add"
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let directory = ClaudeCodeDirectory(url)
+        let directory = kind.init(url)
         let path = (directory.path as NSString).abbreviatingWithTildeInPath
-        guard directory != .standard, !Preferences.directories.values.contains(directory.path) else {
-            alert("\(path) is already added", directory == .standard ? "It is where \(service.cli) credentials are." : "")
+        guard !directory.isStandard, !Preferences.directories.values.contains(directory.path) else {
+            alert("\(path) is already added", directory.isStandard ? "It is where \(service.cli) credentials are." : "")
             return
         }
         Task {
             guard await directory.hasLogin() else {
-                alert("No Claude Code login in \(path)", "Log in there with `CLAUDE_CONFIG_DIR=\(path) claude`, then add it again.")
+                alert("No \(service.cli) login in \(path)", "Log in there with `\(kind.variable)=\(path) \(kind.login)`, then add it again.")
                 return
             }
-            guard let id = service.add(directory) else { return }
+            guard let id = service.add(directory.path) else { return }
             Preferences.removedDirectories.removeAll { $0 == directory.path }
             updateAccounts(new: [id])
         }
     }
 
-    /// Only stops reading it: the login stays Claude Code's.
-    func removeDirectory(_ account: MacAccount) {
-        Preferences.directories[account.id] = nil
-        if let directory = account.directory { Preferences.removedDirectories.append(directory.path) }
-        forget(account)
+    /// Only stops reading it: the login stays the CLI's.
+    func removeDirectory(id: String, path: String) {
+        Preferences.directories[id] = nil
+        // Back to the default, for whichever directory gets its number next.
+        LoginPreferences.setPassive(id, true)
+        Preferences.removedDirectories.append(path)
+        Preferences.menuBarLimits[id] = nil
+        // One that joined another account isn't fetched as its own.
+        if let account = accounts.first(where: { $0.id == id }) { engine.clear(account) }
+        updateAccounts()
     }
 
     /// Drops an account that is gone, with its numbers and its menu bar choice.
@@ -182,13 +190,12 @@ final class SettingsModel: ObservableObject {
         loggingIn = nil
     }
 
-    /// Picks up Claude Code directories logged in to since, such as
-    /// ~/.claude-work.
+    /// Picks up CLI directories logged in to since, such as ~/.claude-work.
     func detectDirectories() {
         guard !detectingDirectories else { return }
         detectingDirectories = true
         Task {
-            let added = await detectClaudeDirectories()
+            let added = await detectCLIDirectories()
             if !added.isEmpty { updateAccounts(new: added) }
             detectingDirectories = false
         }
@@ -242,120 +249,153 @@ struct SettingsView: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        Form {
-            // Some providers can only be borrowed from their CLI.
-            ForEach(appServices.filter { $0.login != nil }, id: \.id) { service in
-                Section(service.name) {
-                    ServiceSettings(model: model, service: service)
-                }
+        TabView {
+            general.tabItem { Text("General") }
+            ForEach(appServices, id: \.id) { service in
+                page { ServiceSettings(model: model, service: service) }
+                    .tabItem { Text(service.name) }
             }
-            Section("Menu Bar") {
-                ForEach(model.accounts, id: \.id) { account in
-                    let choices = model.menuBarChoices(account)
-                    let choice = model.menuBarChoice(account)
-                    Picker(account.name, selection: choice) {
-                        ForEach(choices ?? [choice.wrappedValue == hiddenChoice ? stackedChoice : choice.wrappedValue], id: \.self) { Text($0) }
-                        Divider()
-                        Text(hiddenChoice).tag(hiddenChoice)
+        }
+        .padding()
+    }
+
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        Form(content: content)
+            .formStyle(.grouped)
+            .frame(width: 480)
+            .fixedSize()
+    }
+
+    private var general: some View {
+        page {
+            Toggle("Show numbers in menu bar", isOn: $model.showNumbers)
+            Toggle("Show pace marker", isOn: $model.showPace)
+            Toggle("Show remaining instead of used", isOn: $model.showRemaining)
+            Toggle("Start at login", isOn: $model.startAtLogin)
+            if let tool = model.commandLineTool {
+                LabeledContent {
+                    switch tool.state {
+                    case .installed: Button("Uninstall") { model.uninstallCommandLineTool() }
+                    case .stale: Button("Repair") { model.installCommandLineTool() }
+                    case .missing, .foreign: Button("Install") { model.installCommandLineTool() }
                     }
-                }
-                Toggle("Show numbers in menu bar", isOn: $model.showNumbers)
-            }
-            Section("General") {
-                Toggle("Show pace marker", isOn: $model.showPace)
-                Toggle("Show remaining instead of used", isOn: $model.showRemaining)
-                Toggle("Start at login", isOn: $model.startAtLogin)
-                if let tool = model.commandLineTool {
-                    LabeledContent {
-                        switch tool.state {
-                        case .installed: Button("Uninstall") { model.uninstallCommandLineTool() }
-                        case .stale: Button("Repair") { model.installCommandLineTool() }
-                        case .missing, .foreign: Button("Install") { model.installCommandLineTool() }
-                        }
-                    } label: {
-                        Text("Command line tool")
-                        Text("`headroom` prints the numbers for agents and scripts")
-                    }
+                } label: {
+                    Text("Command line tool")
+                    Text("`headroom` prints the numbers for agents and scripts")
                 }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize()
     }
 }
 
+/// A section for each account in the menu, then where the logins come from.
 private struct ServiceSettings: View {
     @ObservedObject var model: SettingsModel
     let service: MacService
 
     var body: some View {
-        let usesCLI = model.usesCLICredentials(service)
-        let numbered = model.numbered(service)
-        let directories = numbered.filter { $0.directory != nil }
-        Toggle("Use \(service.cli) credentials", isOn: usesCLI)
-        if usesCLI.wrappedValue || !directories.isEmpty, service.refreshesCLICredentials {
-            Toggle(isOn: model.passiveMode(service)) {
-                Text("Passive mode")
-                Text("Never refresh \(service.cli) credentials. While they're expired, the numbers wait for \(service.cli) to refresh them.")
-            }
-        }
-
-        ForEach(numbered, id: \.id) { account in
-            if let directory = account.directory {
+        let logins = model.logins(service)
+        // Explained once, on the first.
+        let firstPassive = logins.first { !$0.directories.isEmpty }?.id
+        ForEach(logins, id: \.id) { account in
+            let managed = account.provider is any AccountProvider
+            Section {
                 LabeledContent {
-                    Button("Remove") { model.removeDirectory(account) }
+                    if managed {
+                        Button("Log Out") { model.logOut(account) }
+                    }
                 } label: {
-                    Text(account.name)
-                    Text((directory.path as NSString).abbreviatingWithTildeInPath)
-                    if let email = account.email { HiddenEmail(email: email) }
+                    Text(account.email ?? account.name)
+                    if managed {
+                        Text("Managed login")
+                    } else if account.directories.isEmpty {
+                        Text(service.cli)
+                    } else {
+                        Text(account.directories.map { ($0 as NSString).abbreviatingWithTildeInPath }.joined(separator: ", "))
+                    }
                 }
-            } else {
-                LabeledContent {
-                    Button("Log Out") { model.logOut(account) }
-                } label: {
-                    Text(account.name)
-                    if let email = account.email { HiddenEmail(email: email) }
+                MenuBarChoice(model: model, account: account)
+                if !account.directories.isEmpty {
+                    PassiveMode(model: model, service: service, id: account.id, explained: account.id == firstPassive)
                 }
             }
         }
 
-        if model.loggingIn == service.id {
-            LabeledContent {
-                Button("Cancel") { model.cancelLogIn() }
-            } label: {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text("Waiting for the browser login")
+        if service.login != nil {
+            Section {
+                if model.loggingIn == service.id {
+                    LabeledContent {
+                        Button("Cancel") { model.cancelLogIn() }
+                    } label: {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("Waiting for the browser login")
+                        }
+                    }
+                } else {
+                    LabeledContent {
+                        Button("Log In…") { model.logIn(service) }
+                    } label: {
+                        Text("Add a managed login")
+                        Text("Headroom's own, leaving \(service.cli) credentials alone")
+                    }
                 }
             }
-        } else {
-            LabeledContent {
-                Button("Log In…") { model.logIn(service) }
-            } label: {
-                Text(numbered.count == directories.count ? "Log in separately" : "Log in to another account")
-                Text("Leaves \(service.cli) credentials alone")
-            }
         }
-        if service.borrowsDirectories {
-            LabeledContent {
-                Button("Add…") { model.addDirectory(service) }
-            } label: {
-                Text("Another Claude Code directory")
-                Text("Its CLAUDE_CONFIG_DIR, with its own login")
+        if let kind = service.directories {
+            Section("Data Directories") {
+                // Off leaves the CLI's own login out and alone.
+                Toggle(isOn: model.usesCLICredentials(service)) {
+                    Text((kind.standard.path as NSString).abbreviatingWithTildeInPath)
+                    Text("Default")
+                }
+                ForEach(service.addedDirectories, id: \.id) { directory in
+                    LabeledContent((directory.path as NSString).abbreviatingWithTildeInPath) {
+                        Button("Remove") { model.removeDirectory(id: directory.id, path: directory.path) }
+                    }
+                }
+                LabeledContent {
+                    Button("Add…") { model.addDirectory(service) }
+                } label: {
+                    Text("Add a directory")
+                    Text("Its \(kind.variable), with its own login")
+                }
             }
         }
     }
 }
 
-/// Who an account is logged in as, shown once clicked.
-private struct HiddenEmail: View {
-    let email: String
-    @State private var shown = false
+/// Which of the account's limits the menu bar shows, if any.
+private struct MenuBarChoice: View {
+    @ObservedObject var model: SettingsModel
+    let account: MacAccount
 
     var body: some View {
-        Text(shown ? email : "Show email")
-            .onTapGesture { shown.toggle() }
+        let choices = model.menuBarChoices(account)
+        let choice = model.menuBarChoice(account)
+        Picker("Menu bar", selection: choice) {
+            ForEach(choices ?? [choice.wrappedValue == hiddenChoice ? stackedChoice : choice.wrappedValue], id: \.self) { Text($0) }
+            Divider()
+            Text(hiddenChoice).tag(hiddenChoice)
+        }
+    }
+}
+
+private struct PassiveMode: View {
+    @ObservedObject var model: SettingsModel
+    let service: MacService
+    let id: String
+    let explained: Bool
+
+    var body: some View {
+        if service.refreshesCLICredentials {
+            Toggle(isOn: model.passiveMode(id)) {
+                Text("Passive mode")
+                if explained {
+                    Text("Never refresh these credentials. While they're expired, the numbers wait for \(service.cli) to refresh them.")
+                }
+            }
+        }
     }
 }
 

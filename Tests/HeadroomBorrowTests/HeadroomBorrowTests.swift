@@ -49,6 +49,19 @@ private let now = Date(timeIntervalSince1970: 1_789_873_000)
     #expect(CodexProvider.parseCredentials(Data(#"{"OPENAI_API_KEY": "k", "tokens": null}"#.utf8)) == nil)
 }
 
+@Test func codexDirectoryAccount() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let claims = Data(#"{"sub":"user","email":"me@example.com"}"#.utf8).base64EncodedString()
+        .replacingOccurrences(of: "=", with: "")
+    try Data(#"{"tokens": {"access_token": "t", "account_id": "team", "id_token": "h.\#(claims).s"}}"#.utf8)
+        .write(to: directory.appendingPathComponent("auth.json"))
+    let account = CodexDirectory(directory).account()
+    // Members of one team share its account id, so the user tells them apart.
+    #expect(account.email == "me@example.com" && account.id == "user/team")
+}
+
 @Test func claudeKeychainWriteSwitchesToArgumentsPastSecurityLineLimit() throws {
     let small = TokenRenewer.keychainWrite(Data(repeating: 0x41, count: 1900), account: "me", service: "Claude Code-credentials")
     #expect(small.args == ["-i"])

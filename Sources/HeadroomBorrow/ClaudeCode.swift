@@ -7,7 +7,7 @@ import HeadroomCore
 // Claude Code's own OAuth token. Once it has expired we renew it the way
 // Claude Code would, and store the result back where Claude Code keeps it,
 // so the two keep sharing one session instead of logging each other out.
-// In Passive mode it is only ever read.
+// A login in Passive mode is only ever read.
 
 extension ClaudeProvider {
     static let signInAdvice = "sign in again with `claude login`"
@@ -102,18 +102,20 @@ extension ClaudeProvider {
 
 /// Where Claude Code keeps a login: ~/.claude, or a directory that
 /// CLAUDE_CONFIG_DIR names, each with a login of its own.
-public struct ClaudeCodeDirectory: Sendable, Hashable {
+public struct ClaudeCodeDirectory: CLIDirectory {
     public static let standard = ClaudeCodeDirectory(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"))
+    public static let variable = "CLAUDE_CONFIG_DIR"
+    public static let login = "claude"
+    public static let keyword = "claude"
+    /// Claude Code's config file.
+    public static let marker = ".claude.json"
 
     /// Without a trailing slash, as Claude Code hashes it.
     public let path: String
-    var url: URL { URL(fileURLWithPath: path) }
 
     public init(_ url: URL) {
         path = url.standardizedFileURL.path
     }
-
-    var isStandard: Bool { self == .standard }
 
     /// Its keychain item. Claude Code tells apart the one for each
     /// CLAUDE_CONFIG_DIR by a hash of the path.
@@ -145,25 +147,19 @@ public struct ClaudeCodeDirectory: Sendable, Hashable {
     /// ~/.claude, or inside any other directory. `id` is the account and its
     /// organization, the same in every directory logged in to them.
     public func account() -> (email: String?, id: String?) {
-        let config = isStandard ? url.deletingLastPathComponent().appendingPathComponent(".claude.json") : url.appendingPathComponent(".claude.json")
+        let config = (isStandard ? url.deletingLastPathComponent() : url).appendingPathComponent(Self.marker)
         let account = (try? Data(contentsOf: config)).flatMap(Parse.object)?["oauthAccount"] as? [String: Any]
         let ids = [account?["accountUuid"], account?["organizationUuid"]].compactMap { $0 as? String }
         return (account?["emailAddress"] as? String, ids.isEmpty ? nil : ids.joined(separator: "/"))
     }
 
-    /// The directories in the home folder Claude Code has run with, other
-    /// than ~/.claude: any with "claude" in its name and Claude Code's
-    /// config file inside, such as ~/.claude-work.
-    public static func inHome(_ home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [ClaudeCodeDirectory] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []
-        return names.filter { $0.localizedCaseInsensitiveContains("claude") }
-            .map { ClaudeCodeDirectory(home.appendingPathComponent($0)) }
-            .filter { $0 != .standard && FileManager.default.fileExists(atPath: $0.url.appendingPathComponent(".claude.json").path) }
-    }
-
     /// Whether Claude Code has logged in here.
     public func hasLogin() async -> Bool {
         await ClaudeProvider.credentials(in: self) != nil
+    }
+
+    public func provider(id: String) -> any Provider {
+        ClaudeCodeProvider(id: id, directory: self)
     }
 }
 
@@ -172,7 +168,7 @@ public struct ClaudeCodeDirectory: Sendable, Hashable {
 public struct ClaudeCodeProvider: Provider {
     private static let base = ClaudeProvider()
     public let id: String
-    public let directory: ClaudeCodeDirectory
+    let directory: ClaudeCodeDirectory
     public var name: String { Self.base.name }
     public var glyph: String { Self.base.glyph }
     public var usageURL: URL? { Self.base.usageURL }
@@ -198,7 +194,7 @@ extension ClaudeProvider {
             ? await Self.usage(creds)
             : .failure(FetchFailure("Token expired", status: 401))
         if case .failure(let failure) = result, failure.status == 401 {
-            switch await TokenRenewer.shared.renew(creds) {
+            switch await TokenRenewer.shared.renew(creds, id: id) {
             case .success(let fresh): creds = fresh
             case .failure(let failure): return .failure(failure)
             }
@@ -235,13 +231,14 @@ actor TokenRenewer {
     /// The access token from the last renewal, per directory.
     private var lastIssued: [ClaudeCodeDirectory: String] = [:]
 
-    func renew(_ creds: ClaudeProvider.Credentials) async -> Result<ClaudeProvider.Credentials, FetchFailure> {
+    /// `id` is the account the login is shown as, whose Passive mode applies.
+    func renew(_ creds: ClaudeProvider.Credentials, id: String) async -> Result<ClaudeProvider.Credentials, FetchFailure> {
         let signedOut = FetchFailure("Session expired, \(ClaudeProvider.signInAdvice)")
         let rejected = FetchFailure("Token rejected, \(ClaudeProvider.signInAdvice)")
         let leftToClaudeCode = FetchFailure("Token expired, refreshes when Claude Code next runs")
         // Passive mode only reads, which still picks up Claude Code's own
         // renewal.
-        if LoginPreferences.isPassive(ClaudeProvider().id) {
+        if LoginPreferences.isPassive(id) {
             if let current = await Self.renewedSince(creds) { return .success(current) }
             return .failure(creds.isLive(at: Date()) ? rejected : leftToClaudeCode)
         }
@@ -269,7 +266,7 @@ actor TokenRenewer {
         if let current = await Self.renewedSince(creds) { return .success(current) }
         // Switched on while this waited. Past here the refresh token is spent,
         // and only the write keeps Claude Code signed in.
-        if LoginPreferences.isPassive(ClaudeProvider().id) {
+        if LoginPreferences.isPassive(id) {
             return .failure(leftToClaudeCode)
         }
 
