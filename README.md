@@ -6,15 +6,14 @@ A simple menu bar app for your Claude, Codex, and Antigravity usage limits.
 
 <img src="docs/menu.png" width="270" alt="The headroom menu">
 
-The menu bar shows a row per account you're signed in to, two to a column:
-how much of the current session window is used. Settings lets you pick a
-different window per account, such as Claude's weekly or a model-scoped
-weekly limit, or hide the account from the menu bar, and every window is
-still listed in the menu. "Stacked"
-splits the bar in two: the session on top, and below it the weekly limit,
-or a model's own weekly such as Claude's Fable weekly, dotted, when it is
-ahead of the general one. Without a session, the weekly goes on top and the
-model's weekly below, undotted.
+The menu bar shows a row per account you're signed in to, two to a column,
+each bar split in two: how much of the current session window is used on
+top, and below it the weekly limit, or a model's own weekly such as
+Claude's Fable weekly, dotted, when it is ahead of the general one. Without
+a session, the weekly goes on top and the model's weekly below, undotted.
+Settings lets you show a single window per account instead, such as the
+session, Claude's weekly, or a model-scoped weekly limit, or hide the
+account from the menu bar, and every window is still listed in the menu.
 Rows turn orange at 75% and red at 90%.
 "Show numbers in menu bar" drops the percentages and leaves just the bars,
 for a narrower icon.
@@ -157,8 +156,8 @@ credentials your CLIs already have:
   quota spent, and renews its own login when it has to. There is no plan
   name, since the CLI doesn't print one. Its models share
   limits in groups, one for Gemini and one for Claude and GPT, each with a
-  session and a weekly limit. The menu bar leads with Gemini's, and Stacked
-  puts Gemini's session over its weekly.
+  session and a weekly limit. The menu bar leads with Gemini's, its
+  session over its weekly.
 
 Tokens are only sent to the provider they belong to.
 

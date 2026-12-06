@@ -30,10 +30,9 @@ struct UsageEntry: TimelineEntry {
     }
 
     /// The lanes of the headline and the weekly limit under it, when
-    /// Stacked is chosen.
+    /// Stacked is chosen, as it is by default.
     func stacked(_ row: Row) -> (top: Limit, bottom: Limit, replacesWeekly: Bool)? {
-        guard settings.limits[row.id] == stackedChoice else { return nil }
-        return row.snapshot?.stacked(at: date)
+        row.snapshot?.stacked(at: date, choosing: settings.limits[row.id])
     }
 
     /// Every limit, the headline first.
@@ -75,7 +74,7 @@ struct UsageEntry: TimelineEntry {
                 return Row(id: account.id, name: account.name, glyph: account.glyph, snapshot: snapshot)
             }
         }
-        return UsageEntry(date: now, rows: rows, settings: WidgetSettings(limits: [Service.claude.id(1): stackedChoice]))
+        return UsageEntry(date: now, rows: rows, settings: WidgetSettings())
     }
 }
 

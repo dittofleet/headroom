@@ -60,7 +60,7 @@ enum StatusIcon {
             let snapshot = engine.state(provider).snapshot
             let choice = chrome.menuBarLimits[provider.id]
             let headline = snapshot?.headline(at: now, preferring: choice)
-            let stack = choice == stackedChoice ? snapshot?.stacked(at: now) : nil
+            let stack = snapshot?.stacked(at: now, choosing: choice)
             return Row(
                 name: provider.name,
                 glyph: provider.glyph,
@@ -205,7 +205,7 @@ enum Preferences {
 
     /// The label of the limit each account shows in the menu bar icon, by
     /// account id, `stackedChoice`, or `hiddenChoice`. An account without
-    /// one shows its session.
+    /// one is Stacked.
     static var menuBarLimits: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: "menuBarLimits") as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: "menuBarLimits") }
