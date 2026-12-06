@@ -50,12 +50,34 @@ private let now = Date(timeIntervalSince1970: 1_789_873_000)
 }
 
 @Test func claudeKeychainWriteSwitchesToArgumentsPastSecurityLineLimit() throws {
-    let small = TokenRenewer.keychainWrite(Data(repeating: 0x41, count: 1900), account: "me")
+    let small = TokenRenewer.keychainWrite(Data(repeating: 0x41, count: 1900), account: "me", service: "Claude Code-credentials")
     #expect(small.args == ["-i"])
     let line = try #require(small.input.flatMap { String(data: $0, encoding: .utf8) })
     #expect(line.utf8.count <= 4032 && line.hasPrefix("add-generic-password -U -a \"me\" -s ") && line.hasSuffix("\"\n"))
 
-    let large = TokenRenewer.keychainWrite(Data(repeating: 0x41, count: 2000), account: "me")
+    let large = TokenRenewer.keychainWrite(Data(repeating: 0x41, count: 2000), account: "me", service: "Claude Code-credentials")
     #expect(large.input == nil)
-    #expect(large.args == ["add-generic-password", "-U", "-a", "me", "-s", ClaudeProvider.keychainService, "-X", String(repeating: "41", count: 2000)])
+    #expect(large.args == ["add-generic-password", "-U", "-a", "me", "-s", "Claude Code-credentials", "-X", String(repeating: "41", count: 2000)])
 }
+
+@Test func claudeCodeDirectoriesInHome() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    for path in [".claude-work/.claude.json", "Claude2/.claude.json", ".claude/.claude.json", "claude-notes/readme.md", "other/.claude.json"] {
+        let file = home.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: file)
+    }
+    try Data().write(to: home.appendingPathComponent(".claude.json"))
+    let found = ClaudeCodeDirectory.inHome(home).map { $0.url.lastPathComponent }.sorted()
+    // Its .claude is not ~/.claude, so it counts here.
+    #expect(found == [".claude", ".claude-work", "Claude2"])
+}
+
+#if os(macOS)
+@Test func claudeCodeDirectoryKeychainItemsMatchClaudeCode() {
+    #expect(ClaudeCodeDirectory.standard.keychainService == "Claude Code-credentials")
+    // CLAUDE_CONFIG_DIR=/Users/me/.claude-work, with or without a trailing slash.
+    #expect(ClaudeCodeDirectory(URL(fileURLWithPath: "/Users/me/.claude-work/")).keychainService == "Claude Code-credentials-1e91dd84")
+}
+#endif

@@ -39,11 +39,10 @@ public struct AccountTokens: Codable, Equatable, Sendable {
     }
 }
 
-/// Tokens in the keychain, one item per account: on the Mac one per
-/// provider, keyed by its id. On the phone, readable
-/// while it is locked so lock screen widgets can still refresh. On the Mac,
-/// in the login keychain: the data protection one needs entitlements a
-/// local build doesn't have.
+/// Tokens in the keychain, one item per account, keyed by its id, such as
+/// "claude-2". On the phone, readable while it is locked so lock screen
+/// widgets can still refresh. On the Mac, in the login keychain: the data
+/// protection one needs entitlements a local build doesn't have.
 public struct AccountStore: Sendable {
     private static let service = "io.github.dittofleet.headroom.account"
 

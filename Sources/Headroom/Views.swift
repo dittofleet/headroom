@@ -47,13 +47,16 @@ enum StatusIcon {
         var remaining: Bool
     }
 
-    /// A row per provider, but for those that have never had numbers and
-    /// failed to get any, such as one whose CLI isn't signed in. Their
-    /// reason is in the menu.
+    /// A row per account Settings doesn't hide, but for those that have
+    /// never had numbers and failed to get any, such as one whose CLI isn't
+    /// signed in. Their reason is in the menu. With every one hidden, all
+    /// of them, rather than an icon that can't be found.
     @MainActor
     static func spec(engine: Engine, chrome: MenuChrome, now: Date) -> Spec {
-        let shown = engine.providers.filter { engine.state($0).snapshot != nil || engine.state($0).lastError == nil }
-        let rows = (shown.isEmpty ? engine.providers : shown).map { provider -> Row in
+        let visible = engine.providers.filter { chrome.menuBarLimits[$0.id] != hiddenChoice }
+        let candidates = visible.isEmpty ? engine.providers : visible
+        let shown = candidates.filter { engine.state($0).snapshot != nil || engine.state($0).lastError == nil }
+        let rows = (shown.isEmpty ? candidates : shown).map { provider -> Row in
             let snapshot = engine.state(provider).snapshot
             let choice = chrome.menuBarLimits[provider.id]
             let headline = snapshot?.headline(at: now, preferring: choice)
@@ -75,19 +78,24 @@ enum StatusIcon {
         let rowHeight: CGFloat = rows.count > 1 ? 10 : 14
         let fontSize: CGFloat = rows.count > 1 ? 9 : 11
         let font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .semibold)
-        let glyphWidth: CGFloat = 9, barWidth: CGFloat = 22, gap: CGFloat = 3, columnGap: CGFloat = 6
+        let barWidth: CGFloat = 22, gap: CGFloat = 3, columnGap: CGFloat = 6
         let badgeWidth: CGFloat = spec.badge ? 7 : 0
         let texts = rows.map { row in row.percent.map { "\(Format.wholePercent($0, remaining: spec.remaining))" } ?? "–" }
         let textSizes = texts.map { ($0 as NSString).size(withAttributes: [.font: font]) }
+        let glyphSizes = rows.map { ($0.glyph as NSString).size(withAttributes: [.font: font]) }
         let perColumn = 2
-        // Where each column starts. Numbers are sized to the widest in their
-        // column, so a "9" sits as close to its bar as a "74" does. The width
-        // only moves when a digit comes or goes.
-        var columnX: [CGFloat] = [], width: CGFloat = 0
+        // Where each column starts, and where its bars do. Numbers are sized
+        // to the widest in their column, so a "9" sits as close to its bar as
+        // a "74" does, and glyphs too, so a "C2" lines up with a "C". The
+        // width only moves when a digit comes or goes.
+        var columnX: [CGFloat] = [], glyphWidths: [CGFloat] = [], width: CGFloat = 0
         for start in stride(from: 0, to: rows.count, by: perColumn) {
             if start > 0 { width += columnGap }
             columnX.append(width)
-            let widest = textSizes[start..<min(start + perColumn, rows.count)].map(\.width).max() ?? 0
+            let column = start..<min(start + perColumn, rows.count)
+            let glyphWidth = max(9, ceil(glyphSizes[column].map(\.width).max() ?? 0) + 2)
+            glyphWidths.append(glyphWidth)
+            let widest = textSizes[column].map(\.width).max() ?? 0
             width += glyphWidth + barWidth + (spec.numbers ? gap + ceil(widest) : 0)
         }
         let size = NSSize(width: width + badgeWidth, height: rowHeight * CGFloat(max(min(rows.count, perColumn), 1)))
@@ -109,7 +117,8 @@ enum StatusIcon {
 
         let image = NSImage(size: size, flipped: false) { _ in
             for (index, row) in rows.enumerated() {
-                let x = columnX[index / perColumn], y = size.height - rowHeight * CGFloat(index % perColumn + 1)
+                let x = columnX[index / perColumn], glyphWidth = glyphWidths[index / perColumn]
+                let y = size.height - rowHeight * CGFloat(index % perColumn + 1)
                 let color = ink(levels[index])
                 let alpha: CGFloat = row.stale || row.percent == nil ? 0.45 : 1
                 let attributes: [NSAttributedString.Key: Any] = [
@@ -194,12 +203,25 @@ enum Preferences {
         set { UserDefaults.standard.set(newValue, forKey: "showRemaining") }
     }
 
-    /// The label of the limit each provider shows in the menu bar icon, by
-    /// provider id, or `stackedChoice`. A provider without one shows its
-    /// session.
+    /// The label of the limit each account shows in the menu bar icon, by
+    /// account id, `stackedChoice`, or `hiddenChoice`. An account without
+    /// one shows its session.
     static var menuBarLimits: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: "menuBarLimits") as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: "menuBarLimits") }
+    }
+
+    /// Other Claude Code directories, by the account id each is shown as.
+    static var directories: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "claudeDirectories") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "claudeDirectories") }
+    }
+
+    /// Claude Code directories removed in Settings, which finding them in
+    /// the home folder doesn't add back.
+    static var removedDirectories: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "removedClaudeDirectories") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "removedClaudeDirectories") }
     }
 
     /// On unless switched off.
@@ -207,6 +229,10 @@ enum Preferences {
         UserDefaults.standard.object(forKey: key) as? Bool ?? true
     }
 }
+
+/// The menu bar choice that leaves an account out of the icon. It stays in
+/// the menu.
+let hiddenChoice = "Hidden"
 
 /// One line of the menu. The app turns these into NSMenuItems and --render
 /// draws them, so the two can't drift apart.
@@ -234,8 +260,9 @@ func menuEntries(engine: Engine, chrome: MenuChrome, now: Date) -> [MenuEntry] {
         entries += group.map(MenuEntry.view)
         entries.append(.view(SeparatorView()))
     }
-    for (index, provider) in engine.providers.enumerated() where provider.usageURL != nil {
-        entries.append(.action(title: "Open \(provider.name) Usage Page", selector: #selector(AppDelegate.openUsagePage(_:)), tag: index))
+    // One per provider: the page shows whoever the browser is logged in as.
+    for (index, service) in appServices.enumerated() where service.borrowed.usageURL != nil {
+        entries.append(.action(title: "Open \(service.name) Usage Page", selector: #selector(AppDelegate.openUsagePage(_:)), tag: index))
     }
     entries.append(.action(title: "Settings…", selector: #selector(AppDelegate.openSettings), key: ","))
     entries.append(.view(SeparatorView()))
@@ -259,7 +286,8 @@ func menuViews(engine: Engine, now: Date, showPace: Bool, remaining: Bool) -> [[
         let stale = state.snapshot?.isStale(at: now) ?? true
         let detail: HeaderView.Detail = fetching ? .text("Updating…") : state.snapshot.map { .age(since: $0.fetchedAt) } ?? .text("No data")
 
-        var views: [NSView] = [HeaderView(name: provider.name, plan: state.snapshot?.plan, detail: detail, now: now, detailIsProblem: stale && !fetching)]
+        let email = (provider as? MacAccount)?.email
+        var views: [NSView] = [HeaderView(name: provider.name, plan: state.snapshot?.plan, email: email, detail: detail, now: now, detailIsProblem: stale && !fetching)]
         views += (state.snapshot?.limits ?? []).map { LimitRowView(limit: $0, now: now, stale: stale, showPace: showPace, remaining: remaining) }
         if let notice = state.notice(at: now) {
             views.append(NoticeView(text: notice))
@@ -365,13 +393,19 @@ final class HeaderView: NSView, Ticking {
     private let detailAttributes: [NSAttributedString.Key: Any]
     var now: Date { didSet { needsDisplay = true } }
 
-    init(name: String, plan: String?, detail: Detail, now: Date, detailIsProblem: Bool) {
+    /// `email` tells apart a provider's logins of Headroom's own.
+    init(name: String, plan: String?, email: String?, detail: Detail, now: Date, detailIsProblem: Bool) {
         let title = NSMutableAttributedString(string: name, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor,
         ])
         if let plan {
             title.append(NSAttributedString(string: "  \(plan)", attributes: [
                 .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
+            ]))
+        }
+        if let email {
+            title.append(NSAttributedString(string: "  \(email)", attributes: [
+                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor,
             ]))
         }
         self.title = title
