@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         commandLineTool?.repairIfStale()
 
         render()
+        settings.detectDirectories()
         engine.refresh()
         updates.tick()
 
@@ -50,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // countdowns and rolled-over windows honest in between.
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.settings.detectDirectories()
                 self?.engine.refresh()
                 self?.updates.tick()
                 self?.render()
@@ -179,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func openUsagePage(_ sender: NSMenuItem) {
-        if let url = engine.providers[sender.tag].usageURL { NSWorkspace.shared.open(url) }
+        if let url = appServices[sender.tag].borrowed.usageURL { NSWorkspace.shared.open(url) }
     }
 
     @objc func quit() {
@@ -216,7 +218,7 @@ if arguments.contains("--print") {
     // Diagnostic: one fetch per provider, no cache, no UI.
     let done = DispatchSemaphore(value: 0)
     Task.detached {
-        for provider in appProviders {
+        for provider in appAccounts() {
             switch await provider.fetch() {
             case .success(let snapshot):
                 print("\(provider.name)\(snapshot.plan.map { " (\($0))" } ?? "")")
@@ -240,7 +242,7 @@ MainActor.assumeIsolated {
 
     if let index = arguments.firstIndex(of: "--render"), let path = arguments.dropFirst(index + 1).first {
         // Diagnostic: draw the icon and menu rows from cached state to a PNG.
-        let engine = Engine(providers: appProviders, cacheFile: cacheFile)
+        let engine = Engine(providers: appAccounts(), cacheFile: cacheFile)
         do {
             try Render.png(engine: engine, to: URL(fileURLWithPath: path), dark: arguments.contains("--dark"), updateReady: arguments.contains("--update-ready"))
             exit(0)
@@ -257,7 +259,7 @@ MainActor.assumeIsolated {
     }
 
     let app = NSApplication.shared
-    let delegate = AppDelegate(engine: Engine(providers: appProviders, cacheFile: cacheFile))
+    let delegate = AppDelegate(engine: Engine(providers: appAccounts(), cacheFile: cacheFile))
     app.delegate = delegate
     app.setActivationPolicy(.accessory)
     withExtendedLifetime(delegate) { app.run() }

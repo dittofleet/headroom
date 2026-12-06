@@ -3,35 +3,116 @@ import HeadroomAccounts
 import HeadroomCore
 import HeadroomBorrow
 
-/// Every provider, in menu order, fetched with the credentials Settings
-/// picks for it.
-let appProviders: [MacProvider] = [
-    MacProvider(borrowed: ClaudeProvider(), cli: "Claude Code CLI", refreshesCLICredentials: true, own: ClaudeAccountProvider(store: accountStore)),
-    MacProvider(borrowed: CodexProvider(), cli: "Codex CLI", refreshesCLICredentials: false, own: CodexAccountProvider(store: accountStore)),
-    MacProvider(borrowed: AntigravityProvider(), cli: "Antigravity CLI", refreshesCLICredentials: false, own: nil),
+/// Every provider, in menu order, and the ways Settings lets it be fetched.
+let appServices: [MacService] = [
+    MacService(borrowed: ClaudeCodeProvider(), cli: "Claude Code CLI", refreshesCLICredentials: true) { ClaudeAccountProvider(store: accountStore, id: $0) },
+    MacService(borrowed: CodexProvider(), cli: "Codex CLI", refreshesCLICredentials: false) { CodexAccountProvider(store: accountStore, id: $0) },
+    MacService(borrowed: AntigravityProvider(), cli: "Antigravity CLI", refreshesCLICredentials: false, login: nil),
 ]
 
-/// Headroom's own logins, for a provider not using its CLI's credentials.
+/// Headroom's own logins, for any number of accounts of a provider.
 let accountStore = AccountStore(accessGroup: nil, lockDirectory: Engine.defaultCacheFile?.deletingLastPathComponent())
 
-/// A provider's usage with its CLI's credentials, or with a login of
-/// Headroom's own.
-struct MacProvider: Provider {
+/// Every account to fetch, in menu order: each provider's CLI credentials,
+/// unless Settings turned them off, then its logins of Headroom's own and
+/// other Claude Code directories, by number.
+func appAccounts() -> [MacAccount] {
+    let stored = accountStore.accounts()
+    return appServices.flatMap { $0.accounts(stored: stored) }
+}
+
+/// Adds the Claude Code directories in the home folder that have a login,
+/// unless they were removed in Settings. Returns the ids they were added as.
+@MainActor
+func detectClaudeDirectories() async -> [String] {
+    guard let service = appServices.first(where: \.borrowsDirectories) else { return [] }
+    var added: [String] = []
+    for directory in ClaudeCodeDirectory.inHome() where !Preferences.removedDirectories.contains(directory.path) {
+        if !Preferences.directories.values.contains(directory.path), await directory.hasLogin(), let id = service.add(directory) {
+            added.append(id)
+        }
+    }
+    return added
+}
+
+/// A provider, fetched with its CLI's credentials, with logins of
+/// Headroom's own, with the CLI's logins in other directories, or any mix.
+struct MacService {
     let borrowed: any Provider
     let cli: String
     /// Whether expired CLI credentials are refreshed, outside Passive mode.
     let refreshesCLICredentials: Bool
-    /// Nil when Headroom can't log in on its own.
-    let own: (any AccountProvider)?
+    /// The login stored under an id. Nil when Headroom can't log in on its own.
+    let login: ((String) -> any AccountProvider)?
 
     var id: String { borrowed.id }
     var name: String { borrowed.name }
-    var glyph: String { borrowed.glyph }
-    var usageURL: URL? { borrowed.usageURL }
+
+    var usesCLICredentials: Bool {
+        login == nil || LoginPreferences.usesCLICredentials(id)
+    }
+
+    /// Whether the CLI's logins in other directories can be added, as
+    /// Claude Code's for each CLAUDE_CONFIG_DIR.
+    var borrowsDirectories: Bool { borrowed is ClaudeCodeProvider }
+
+    func number(_ id: String) -> Int? {
+        borrowed.accountNumber(id)
+    }
+
+    /// Where the next login or directory goes: the lowest number no saved
+    /// one has.
+    func newAccountID() -> String {
+        let taken = Set((accountStore.accounts().map(\.id) + Preferences.directories.keys).compactMap(number))
+        return "\(id)-\((1...).first { !taken.contains($0) }!)"
+    }
+
+    /// Saves a directory under the next number, unless it is already saved,
+    /// and returns that account's id.
+    @MainActor
+    func add(_ directory: ClaudeCodeDirectory) -> String? {
+        guard !Preferences.directories.values.contains(directory.path) else { return nil }
+        let id = newAccountID()
+        Preferences.directories[id] = directory.path
+        return id
+    }
+
+    /// The CLI's credentials as plain "Claude", and each login or directory
+    /// numbered, as "Claude 2", the same as `headroom claude-2`.
+    func accounts(stored: [(id: String, email: String?)]) -> [MacAccount] {
+        let cli = usesCLICredentials ? [MacAccount(provider: borrowed, name: name, glyph: borrowed.glyph, email: (borrowed as? ClaudeCodeProvider)?.directory.email())] : []
+        guard let login else { return cli }
+        var numbered: [(provider: any Provider, email: String?)] = stored.filter { number($0.id) != nil }.map { (login($0.id), $0.email) }
+        if borrowsDirectories {
+            numbered += Preferences.directories.filter { number($0.key) != nil }.map { id, path in
+                let provider = ClaudeCodeProvider(id: id, directory: ClaudeCodeDirectory(URL(fileURLWithPath: path)))
+                return (provider, provider.directory.email())
+            }
+        }
+        return cli + numbered.map { provider, email in
+            let number = number(provider.id)!
+            return MacAccount(provider: provider, name: "\(name) \(number)", glyph: "\(borrowed.glyph)\(number)", email: email)
+        }.sorted { number($0.id)! < number($1.id)! }
+    }
+}
+
+/// One account in the menu.
+struct MacAccount: Provider {
+    let provider: any Provider
+    let name: String
+    let glyph: String
+    /// Who it is logged in as, when known.
+    let email: String?
+
+    var id: String { provider.id }
+    var usageURL: URL? { provider.usageURL }
+    /// Where Claude Code keeps the login it borrows.
+    var directory: ClaudeCodeDirectory? {
+        (provider as? ClaudeCodeProvider)?.directory
+    }
 
     func fetch() async -> Result<Snapshot, FetchFailure> {
-        guard let own, !LoginPreferences.usesCLICredentials(id) else { return await borrowed.fetch() }
-        return await own.fetch()
+        await provider.fetch()
     }
 }
 

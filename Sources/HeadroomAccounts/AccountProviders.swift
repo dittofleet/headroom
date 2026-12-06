@@ -92,10 +92,9 @@ public struct ClaudeAccountProvider: AccountProvider {
 
     let store: AccountStore
 
-    /// One account per provider, as on the Mac, unless `id` says which.
-    public init(store: AccountStore, id: String? = nil) {
+    public init(store: AccountStore, id: String) {
         self.store = store
-        self.id = id ?? Self.base.id
+        self.id = id
     }
 
     public func fetch() async -> Result<Snapshot, FetchFailure> {
@@ -131,10 +130,9 @@ public struct CodexAccountProvider: AccountProvider {
 
     let store: AccountStore
 
-    /// One account per provider, as on the Mac, unless `id` says which.
-    public init(store: AccountStore, id: String? = nil) {
+    public init(store: AccountStore, id: String) {
         self.store = store
-        self.id = id ?? Self.base.id
+        self.id = id
     }
 
     public func fetch() async -> Result<Snapshot, FetchFailure> {

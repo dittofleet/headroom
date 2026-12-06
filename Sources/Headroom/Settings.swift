@@ -18,6 +18,7 @@ final class SettingsModel: ObservableObject {
     /// The provider waiting on a browser login.
     @Published private(set) var loggingIn: String?
     private var signIn: LoopbackSignIn?
+    private var detectingDirectories = false
 
     init(engine: Engine, commandLineTool: CLILink?, onChange: @escaping () -> Void) {
         self.engine = engine
@@ -47,84 +48,70 @@ final class SettingsModel: ObservableObject {
         set { Preferences.showRemaining = newValue; changed() }
     }
 
+    /// Every account in the menu, each with its own menu bar choice.
+    var accounts: [MacAccount] {
+        engine.providers.compactMap { $0 as? MacAccount }
+    }
+
     /// Nil until it has numbers, since the limits differ by account.
-    func menuBarChoices(_ provider: MacProvider) -> [String]? {
-        engine.state(provider).snapshot?.choices(at: Date())
+    func menuBarChoices(_ account: MacAccount) -> [String]? {
+        engine.state(account).snapshot?.choices(at: Date())
     }
 
     /// Without numbers, the choice as saved, or the session it defaults to.
-    func menuBarChoice(_ provider: MacProvider) -> Binding<String> {
+    func menuBarChoice(_ account: MacAccount) -> Binding<String> {
         Binding {
-            let saved = Preferences.menuBarLimits[provider.id]
-            return self.engine.state(provider).snapshot?.shownChoice(saved, at: Date()) ?? saved ?? "Session"
+            let saved = Preferences.menuBarLimits[account.id]
+            if saved == hiddenChoice { return hiddenChoice }
+            return self.engine.state(account).snapshot?.shownChoice(saved, at: Date()) ?? saved ?? "Session"
         } set: {
-            Preferences.menuBarLimits[provider.id] = $0
+            Preferences.menuBarLimits[account.id] = $0
             self.changed()
         }
     }
 
     // MARK: Credentials
 
-    func usesCLICredentials(_ provider: MacProvider) -> Binding<Bool> {
+    func usesCLICredentials(_ service: MacService) -> Binding<Bool> {
         Binding {
-            LoginPreferences.usesCLICredentials(provider.id)
+            service.usesCLICredentials
         } set: { uses in
-            uses ? self.useCLICredentials(provider) : self.manageSeparately(provider)
+            // Its numbers go with it, so `headroom` doesn't keep printing them.
+            if !uses, let account = self.accounts.first(where: { $0.id == service.id }) { self.engine.clear(account) }
+            LoginPreferences.setUsesCLICredentials(service.id, uses)
+            self.updateAccounts()
         }
     }
 
-    func passiveMode(_ provider: MacProvider) -> Binding<Bool> {
+    func passiveMode(_ service: MacService) -> Binding<Bool> {
         Binding {
-            LoginPreferences.isPassive(provider.id)
+            LoginPreferences.isPassive(service.id)
         } set: {
-            LoginPreferences.setPassive(provider.id, $0)
+            LoginPreferences.setPassive(service.id, $0)
             self.changed()
         }
     }
 
-    func isLoggedIn(_ provider: MacProvider) -> Bool {
-        accountStore.contains(provider.id)
+    /// The service's logins of Headroom's own and other directories.
+    func numbered(_ service: MacService) -> [MacAccount] {
+        accounts.filter { service.number($0.id) != nil }
     }
 
-    func email(_ provider: MacProvider) -> String? {
-        accountStore.email(provider.id)
-    }
-
-    /// Discards the separate login: nothing would use it.
-    private func useCLICredentials(_ provider: MacProvider) {
-        if loggingIn == provider.id { cancelLogIn() }
-        guard !LoginPreferences.usesCLICredentials(provider.id) else { return }
-        LoginPreferences.setUsesCLICredentials(provider.id, true)
-        if !accountStore.remove(provider.id) {
-            alert("Couldn't remove Headroom's \(provider.name) login", "It is no longer used, but is still in your keychain.")
-        }
-        restart(provider)
-    }
-
-    /// Logged out until Log In is clicked.
-    private func manageSeparately(_ provider: MacProvider) {
-        guard LoginPreferences.usesCLICredentials(provider.id) else { return }
-        LoginPreferences.setUsesCLICredentials(provider.id, false)
-        restart(provider)
-    }
-
-    /// Stays on separate credentials, so Headroom doesn't fall back to
-    /// the CLI's without being asked.
-    func logOut(_ provider: MacProvider) {
-        guard accountStore.remove(provider.id) else {
-            alert("Couldn't log out of \(provider.name)", "The keychain refused to remove the login.")
+    func logOut(_ account: MacAccount) {
+        guard accountStore.remove(account.id) else {
+            alert("Couldn't log out of \(account.name)", "The keychain refused to remove the login.")
             return
         }
-        restart(provider)
+        forget(account)
     }
 
-    /// One login at a time: starting another cancels the one waiting.
-    func logIn(_ provider: MacProvider) {
-        guard let client = provider.own?.client else { return }
+    /// Adds a login. One at a time: starting another cancels the one waiting.
+    func logIn(_ service: MacService) {
+        guard let client = service.login?("").client else { return }
         cancelLogIn()
         let signIn = LoopbackSignIn.browser()
         self.signIn = signIn
-        loggingIn = provider.id
+        loggingIn = service.id
         Task {
             let result = await signIn.runInBrowser(client)
             // Cancelled, or replaced by another login, at any point.
@@ -133,17 +120,60 @@ final class SettingsModel: ObservableObject {
             loggingIn = nil
             switch result {
             case .success(let tokens):
-                guard accountStore.save(tokens, for: provider.id) else {
-                    alert("Couldn't save the \(provider.name) login", "Logged in, but the keychain refused it.")
+                let id = service.newAccountID()
+                guard accountStore.save(tokens, for: id) else {
+                    alert("Couldn't save the \(service.name) login", "Logged in, but the keychain refused it.")
                     return
                 }
-                restart(provider)
+                updateAccounts(new: [id])
             case .failure(let failure):
-                alert("Couldn't log in to \(provider.name)", failure.message)
+                alert("Couldn't log in to \(service.name)", failure.message)
             case nil:
                 break
             }
         }
+    }
+
+    /// Adds Claude Code's login in another directory, once there is one.
+    func addDirectory(_ service: MacService) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.showsHiddenFiles = true
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+        panel.message = "Choose the folder CLAUDE_CONFIG_DIR points Claude Code at"
+        panel.prompt = "Add"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let directory = ClaudeCodeDirectory(url)
+        let path = (directory.path as NSString).abbreviatingWithTildeInPath
+        guard directory != .standard, !Preferences.directories.values.contains(directory.path) else {
+            alert("\(path) is already added", directory == .standard ? "It is where \(service.cli) credentials are." : "")
+            return
+        }
+        Task {
+            guard await directory.hasLogin() else {
+                alert("No Claude Code login in \(path)", "Log in there with `CLAUDE_CONFIG_DIR=\(path) claude`, then add it again.")
+                return
+            }
+            guard let id = service.add(directory) else { return }
+            Preferences.removedDirectories.removeAll { $0 == directory.path }
+            updateAccounts(new: [id])
+        }
+    }
+
+    /// Only stops reading it: the login stays Claude Code's.
+    func removeDirectory(_ account: MacAccount) {
+        Preferences.directories[account.id] = nil
+        if let directory = account.directory { Preferences.removedDirectories.append(directory.path) }
+        forget(account)
+    }
+
+    /// Drops an account that is gone, with its numbers and its menu bar choice.
+    private func forget(_ account: MacAccount) {
+        engine.clear(account)
+        Preferences.menuBarLimits[account.id] = nil
+        updateAccounts()
     }
 
     func cancelLogIn() {
@@ -152,10 +182,23 @@ final class SettingsModel: ObservableObject {
         loggingIn = nil
     }
 
-    /// The numbers on screen belonged to the credentials just replaced.
-    /// Fetches only that provider: the others' numbers still stand.
-    private func restart(_ provider: MacProvider) {
-        engine.clear(provider)
+    /// Picks up Claude Code directories logged in to since, such as
+    /// ~/.claude-work.
+    func detectDirectories() {
+        guard !detectingDirectories else { return }
+        detectingDirectories = true
+        Task {
+            let added = await detectClaudeDirectories()
+            if !added.isEmpty { updateAccounts(new: added) }
+            detectingDirectories = false
+        }
+    }
+
+    /// Fetches only what is new: the other accounts' numbers still stand.
+    /// `new` accounts drop whatever numbers a former one with the same id left.
+    private func updateAccounts(new: [String] = []) {
+        engine.providers = appAccounts()
+        for account in accounts where new.contains(account.id) { engine.clear(account) }
         engine.refresh()
         changed()
     }
@@ -200,13 +243,25 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            ForEach(appProviders, id: \.id) { provider in
-                Section(provider.name) {
-                    ProviderSettings(model: model, provider: provider)
+            // Some providers can only be borrowed from their CLI.
+            ForEach(appServices.filter { $0.login != nil }, id: \.id) { service in
+                Section(service.name) {
+                    ServiceSettings(model: model, service: service)
                 }
             }
-            Section("General") {
+            Section("Menu Bar") {
+                ForEach(model.accounts, id: \.id) { account in
+                    let choices = model.menuBarChoices(account)
+                    let choice = model.menuBarChoice(account)
+                    Picker(account.name, selection: choice) {
+                        ForEach(choices ?? [choice.wrappedValue == hiddenChoice ? "Session" : choice.wrappedValue], id: \.self) { Text($0) }
+                        Divider()
+                        Text(hiddenChoice).tag(hiddenChoice)
+                    }
+                }
                 Toggle("Show numbers in menu bar", isOn: $model.showNumbers)
+            }
+            Section("General") {
                 Toggle("Show pace marker", isOn: $model.showPace)
                 Toggle("Show remaining instead of used", isOn: $model.showRemaining)
                 Toggle("Start at login", isOn: $model.startAtLogin)
@@ -230,22 +285,41 @@ struct SettingsView: View {
     }
 }
 
-private struct ProviderSettings: View {
+private struct ServiceSettings: View {
     @ObservedObject var model: SettingsModel
-    let provider: MacProvider
+    let service: MacService
 
     var body: some View {
-        let usesCLI = model.usesCLICredentials(provider)
-        // Some providers can only be borrowed from their CLI.
-        if provider.own != nil {
-            Picker("Credentials", selection: usesCLI) {
-                Text("Use \(provider.cli) credentials").tag(true)
-                Text("Manage credentials separately").tag(false)
+        let usesCLI = model.usesCLICredentials(service)
+        let numbered = model.numbered(service)
+        let directories = numbered.filter { $0.directory != nil }
+        Toggle("Use \(service.cli) credentials", isOn: usesCLI)
+        if usesCLI.wrappedValue || !directories.isEmpty, service.refreshesCLICredentials {
+            Toggle(isOn: model.passiveMode(service)) {
+                Text("Passive mode")
+                Text("Never refresh \(service.cli) credentials. While they're expired, the numbers wait for \(service.cli) to refresh them.")
             }
-            .pickerStyle(.radioGroup)
         }
 
-        if model.loggingIn == provider.id {
+        ForEach(numbered, id: \.id) { account in
+            if let directory = account.directory {
+                LabeledContent {
+                    Button("Remove") { model.removeDirectory(account) }
+                } label: {
+                    Text(account.name)
+                    Text([(directory.path as NSString).abbreviatingWithTildeInPath, account.email].compactMap { $0 }.joined(separator: ", "))
+                }
+            } else {
+                LabeledContent {
+                    Button("Log Out") { model.logOut(account) }
+                } label: {
+                    Text(account.name)
+                    if let email = account.email { Text(email) }
+                }
+            }
+        }
+
+        if model.loggingIn == service.id {
             LabeledContent {
                 Button("Cancel") { model.cancelLogIn() }
             } label: {
@@ -254,34 +328,22 @@ private struct ProviderSettings: View {
                     Text("Waiting for the browser login")
                 }
             }
-        } else if usesCLI.wrappedValue {
-            if provider.refreshesCLICredentials {
-                Toggle(isOn: model.passiveMode(provider)) {
-                    Text("Passive mode")
-                    Text("Never refresh \(provider.cli) credentials. While they're expired, the numbers wait for \(provider.cli) to refresh them.")
-                }
-            }
-        } else if model.isLoggedIn(provider) {
-            LabeledContent {
-                Button("Log Out") { model.logOut(provider) }
-            } label: {
-                Text("Logged in")
-                if let email = model.email(provider) { Text(email) }
-            }
         } else {
             LabeledContent {
-                Button("Log In…") { model.logIn(provider) }
+                Button("Log In…") { model.logIn(service) }
             } label: {
-                Text("Logged out")
+                Text(numbered.count == directories.count ? "Log in separately" : "Log in to another account")
+                Text("Leaves \(service.cli) credentials alone")
             }
         }
-
-        let choices = model.menuBarChoices(provider)
-        let choice = model.menuBarChoice(provider)
-        Picker("Show in menu bar", selection: choice) {
-            ForEach(choices ?? [choice.wrappedValue], id: \.self) { Text($0) }
+        if service.borrowsDirectories {
+            LabeledContent {
+                Button("Add…") { model.addDirectory(service) }
+            } label: {
+                Text("Another Claude Code directory")
+                Text("Its CLAUDE_CONFIG_DIR, with its own login")
+            }
         }
-        .disabled(choices == nil)
     }
 }
 

@@ -30,6 +30,8 @@ let usage = """
 
     Prints your usage limits for one provider as Headroom last saw them.
     Headroom refreshes every 5 minutes while it runs. This never fetches.
+    The provider's CLI credentials, or a login of Headroom's own by its
+    number in the menu, as claude-2 for Claude 2.
 
       --json     machine-readable output, for agents and scripts
       --version  print the version
@@ -77,7 +79,9 @@ let names = arguments.filter { !$0.hasPrefix("-") }
 if let unknown = arguments.first(where: { $0.hasPrefix("-") && $0 != "--json" }) {
     fail("unknown option \(unknown)\n\n\(usage)", code: 2)
 }
-guard names.count == 1, let provider = allProviders.first(where: { $0.id == names[0] }) else {
+// "claude", or one of the app's numbered accounts, as "claude-2".
+let account = names.first ?? ""
+guard names.count == 1, let provider = allProviders.first(where: { account == $0.id || $0.accountNumber(account) != nil }) else {
     fail(names.isEmpty ? "which provider?\n\n\(usage)" : "unknown provider \(names.joined(separator: " "))\n\n\(usage)", code: 2)
 }
 
@@ -92,8 +96,9 @@ guard FileManager.default.fileExists(atPath: cacheFile.path) else {
 #endif
 
 let now = Date()
-let report = UsageReport(Engine.savedStates(at: cacheFile)[provider.id] ?? ProviderState(), now: now)
-print(arguments.contains("--json") ? report.json() : report.text(name: provider.name, now: now))
+let report = UsageReport(Engine.savedStates(at: cacheFile)[account] ?? ProviderState(), now: now)
+let name = provider.accountNumber(account).map { "\(provider.name) \($0)" } ?? provider.name
+print(arguments.contains("--json") ? report.json() : report.text(name: name, now: now))
 #if os(Linux)
 await SelfUpdate.checkDaily()
 #endif
