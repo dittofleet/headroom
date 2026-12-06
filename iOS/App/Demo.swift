@@ -149,7 +149,7 @@ enum Demo {
 
     /// What a lock screen render was drawn with.
     private static func caption(_ entry: UsageEntry) -> String {
-        let leads = entry.rows.map { "\($0.name): \(entry.settings.limits[$0.id] ?? "Session")" }
+        let leads = entry.rows.map { "\($0.name): \(entry.settings.limits[$0.id] ?? stackedChoice)" }
         let rings = rings(entry).map { "\($0.row.name) \($0.limit == .asInApp ? "As in App" : "Weekly")" }
         return (leads + ["numbers \(entry.settings.showNumbers ? "on" : "off")", entry.settings.showRemaining ? "remaining" : "used"]).joined(separator: ", ")
             + "\nRings: " + rings.joined(separator: ", ")

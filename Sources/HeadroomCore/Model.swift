@@ -70,9 +70,10 @@ public struct Snapshot: Codable, Equatable, Sendable {
 
     /// The one number worth showing in the menu bar: the window with the
     /// chosen label, else the session window. Falls back to the fullest
-    /// window when the provider has neither. Stacked leads with its top lane.
+    /// window when the provider has neither. Stacked, the choice when none is
+    /// made, leads with its top lane.
     public func headline(at now: Date, preferring label: String? = nil) -> Limit? {
-        if label == stackedChoice, let top = stacked(at: now)?.top { return top }
+        if let top = stacked(at: now, choosing: label)?.top { return top }
         return limits.first { $0.label == label }
             ?? limits.first { $0.kind == .session }
             ?? limits.max { $0.percent(at: now) < $1.percent(at: now) }
@@ -99,6 +100,12 @@ public struct Snapshot: Codable, Equatable, Sendable {
         return (general, scoped, false)
     }
 
+    /// The lanes for a stored choice: Stacked's, when it is chosen or
+    /// nothing is.
+    public func stacked(at now: Date, choosing choice: String?) -> (top: Limit, bottom: Limit, replacesWeekly: Bool)? {
+        (choice ?? stackedChoice) == stackedChoice ? stacked(at: now) : nil
+    }
+
     /// What a provider could lead with: each limit, plus `stackedChoice`
     /// when there is something to stack.
     public func choices(at now: Date) -> [String] {
@@ -106,17 +113,18 @@ public struct Snapshot: Codable, Equatable, Sendable {
     }
 
     /// What a stored choice shows as: `stackedChoice`, or the label of the
-    /// limit leading. A Stacked choice with nothing to stack shows the plain
-    /// session.
+    /// limit leading. No choice is Stacked, and Stacked with nothing to
+    /// stack shows the plain session.
     public func shownChoice(_ choice: String?, at now: Date) -> String? {
-        if choice == stackedChoice, stacked(at: now) != nil { return stackedChoice }
+        if stacked(at: now, choosing: choice) != nil { return stackedChoice }
         return headline(at: now, preferring: choice)?.label
     }
 }
 
 /// The choice of what a provider leads with that shows two limits, one over
 /// the other (see `Snapshot.stacked`), rather than a single limit. Stored in place of
-/// a limit's label, on the Mac for the menu bar and on iOS for the widgets.
+/// a limit's label, on the Mac for the menu bar and on iOS for the widgets,
+/// and what an account without a stored choice leads with.
 public let stackedChoice = "Stacked"
 
 public struct FetchFailure: Error, Sendable {

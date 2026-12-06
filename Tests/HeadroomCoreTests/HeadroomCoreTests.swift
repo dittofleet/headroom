@@ -198,6 +198,9 @@ private let now = Date(timeIntervalSince1970: 1_789_873_000)
     #expect(lanes([session]) == nil)
     #expect(lanes([weekly]) == nil)
     #expect(Snapshot(limits: [session], plan: nil, fetchedAt: now).shownChoice(stackedChoice, at: now) == "Session")
+    // Stacked is the default.
+    #expect(Snapshot(limits: [session, weekly], plan: nil, fetchedAt: now).shownChoice(nil, at: now) == stackedChoice)
+    #expect(noSession.headline(at: now) == weekly)
 }
 
 @Test func formatting() {
