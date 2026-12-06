@@ -56,8 +56,9 @@ struct MacService {
     /// Claude Code's for each CLAUDE_CONFIG_DIR.
     var borrowsDirectories: Bool { borrowed is ClaudeCodeProvider }
 
+    /// The number in a login's or directory's id, as 2 in "claude-2".
     func number(_ id: String) -> Int? {
-        borrowed.accountNumber(id)
+        id.hasPrefix("\(self.id)-") ? Int(id.dropFirst(self.id.count + 1)) : nil
     }
 
     /// Where the next login or directory goes: the lowest number no saved
@@ -77,22 +78,30 @@ struct MacService {
         return id
     }
 
-    /// The CLI's credentials as plain "Claude", and each login or directory
-    /// numbered, as "Claude 2", the same as `headroom claude-2`.
+    /// The CLI's credentials first, then the logins and directories in the
+    /// order they were added. Numbered in that order, as "Claude 2", once
+    /// there is more than one. Directories logged in to an account already
+    /// shown are left out: they would only fetch the same numbers again.
     func accounts(stored: [(id: String, email: String?)]) -> [MacAccount] {
-        let cli = usesCLICredentials ? [MacAccount(provider: borrowed, name: name, glyph: borrowed.glyph, email: (borrowed as? ClaudeCodeProvider)?.directory.email())] : []
-        guard let login else { return cli }
-        var numbered: [(provider: any Provider, email: String?)] = stored.filter { number($0.id) != nil }.map { (login($0.id), $0.email) }
-        if borrowsDirectories {
-            numbered += Preferences.directories.filter { number($0.key) != nil }.map { id, path in
-                let provider = ClaudeCodeProvider(id: id, directory: ClaudeCodeDirectory(URL(fileURLWithPath: path)))
-                return (provider, provider.directory.email())
+        let standard = (borrowed as? ClaudeCodeProvider)?.directory.account()
+        var all: [(provider: any Provider, email: String?, account: String?)] = usesCLICredentials ? [(borrowed, standard?.email, standard?.id)] : []
+        if let login {
+            var added: [(provider: any Provider, email: String?, account: String?)] = stored.filter { number($0.id) != nil }.map { (login($0.id), $0.email, nil) }
+            if borrowsDirectories {
+                added += Preferences.directories.filter { number($0.key) != nil }.map { id, path in
+                    let provider = ClaudeCodeProvider(id: id, directory: ClaudeCodeDirectory(URL(fileURLWithPath: path)))
+                    let account = provider.directory.account()
+                    return (provider, account.email, account.id)
+                }
             }
+            all += added.sorted { number($0.provider.id)! < number($1.provider.id)! }
         }
-        return cli + numbered.map { provider, email in
-            let number = number(provider.id)!
-            return MacAccount(provider: provider, name: "\(name) \(number)", glyph: "\(borrowed.glyph)\(number)", email: email)
-        }.sorted { number($0.id)! < number($1.id)! }
+        var shown = Set<String>()
+        let accounts = all.filter { $0.account.map { shown.insert($0).inserted } ?? true }
+        return accounts.enumerated().map { index, account in
+            let number = accounts.count > 1 ? "\(index + 1)" : ""
+            return MacAccount(provider: account.provider, name: [name, number].filter { !$0.isEmpty }.joined(separator: " "), glyph: borrowed.glyph + number, email: account.email)
+        }
     }
 }
 

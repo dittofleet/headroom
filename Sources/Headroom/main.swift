@@ -153,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuDidClose(_ menu: NSMenu) {
         menuIsOpen = false
+        HeaderView.revealed = []
         ageTicker?.invalidate()
         ageTicker = nil
     }

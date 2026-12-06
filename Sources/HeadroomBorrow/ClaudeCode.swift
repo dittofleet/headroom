@@ -142,11 +142,13 @@ public struct ClaudeCodeDirectory: Sendable, Hashable {
     var refreshLock: URL { url.appendingPathComponent(".oauth_refresh.lock") }
 
     /// Who Claude Code is logged in as here, from its config file: next to
-    /// ~/.claude, or inside any other directory.
-    public func email() -> String? {
+    /// ~/.claude, or inside any other directory. `id` is the account and its
+    /// organization, the same in every directory logged in to them.
+    public func account() -> (email: String?, id: String?) {
         let config = isStandard ? url.deletingLastPathComponent().appendingPathComponent(".claude.json") : url.appendingPathComponent(".claude.json")
         let account = (try? Data(contentsOf: config)).flatMap(Parse.object)?["oauthAccount"] as? [String: Any]
-        return account?["emailAddress"] as? String
+        let ids = [account?["accountUuid"], account?["organizationUuid"]].compactMap { $0 as? String }
+        return (account?["emailAddress"] as? String, ids.isEmpty ? nil : ids.joined(separator: "/"))
     }
 
     /// The directories in the home folder Claude Code has run with, other

@@ -145,14 +145,6 @@ public protocol Provider: Sendable {
     func fetch() async -> Result<Snapshot, FetchFailure>
 }
 
-extension Provider {
-    /// The number in the id of one of several accounts with this provider,
-    /// as 2 in "claude-2".
-    public func accountNumber(_ accountID: String) -> Int? {
-        accountID.hasPrefix("\(id)-") ? Int(accountID.dropFirst(id.count + 1)) : nil
-    }
-}
-
 /// Where a limit stands: fine, needing attention, or nearly gone.
 public enum Level: Sendable {
     case normal, warning, critical
