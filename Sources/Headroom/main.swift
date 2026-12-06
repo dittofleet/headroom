@@ -120,10 +120,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.view = view
                 item.isEnabled = false
                 menu.addItem(item)
-            case .action(let title, let selector, let key, let tag):
+            case .action(let title, let selector, let key):
                 let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
                 item.target = self
-                item.tag = tag
                 menu.addItem(item)
             }
         }
@@ -179,10 +178,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func checkForUpdates() {
         updates.check()
-    }
-
-    @objc func openUsagePage(_ sender: NSMenuItem) {
-        if let url = appServices[sender.tag].borrowed.usageURL { NSWorkspace.shared.open(url) }
     }
 
     @objc func quit() {

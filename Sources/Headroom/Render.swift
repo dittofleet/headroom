@@ -70,7 +70,7 @@ enum Render {
                     transform.concat()
                     view.draw(view.bounds)
                     NSGraphicsContext.restoreGraphicsState()
-                case .action(let title, _, let key, _):
+                case .action(let title, _, let key):
                     text(title, x: textX, color: .labelColor)
                     if !key.isEmpty { text("⌘\(key.uppercased())", x: size.width - MenuMetrics.inset, color: .tertiaryLabelColor, rightAligned: true) }
                 }

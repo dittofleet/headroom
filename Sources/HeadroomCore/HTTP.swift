@@ -84,6 +84,16 @@ package enum HTTP {
 }
 
 package enum Parse {
+    /// The claims of a JWT, unverified: they only say which account and
+    /// until when, and the server checks the token itself.
+    package static func jwtClaims(_ token: String) -> [String: Any]? {
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var payload = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        return Data(base64Encoded: payload).flatMap(Parse.object)
+    }
+
     private static let iso = ISO8601DateFormatter()
 
     /// ISO 8601 with any number of fractional digits, which

@@ -7,8 +7,8 @@ A simple menu bar app for your Claude, Codex, and Antigravity usage limits.
 <img src="docs/menu.png" width="270" alt="The headroom menu">
 
 The menu bar shows a row per account you're signed in to, two to a column:
-how much of the current session window is used. Settings lets you pick a
-different window per account, such as Claude's weekly or a model-scoped
+how much of the current session window is used. Settings has a tab per
+provider with a section per account, where you can pick a different window, such as Claude's weekly or a model-scoped
 weekly limit, or hide the account from the menu bar, and every window is
 still listed in the menu. "Stacked"
 splits the bar in two: the session on top, and below it the weekly limit,
@@ -167,7 +167,7 @@ Code itself. By default headroom only reads it, so while it is expired the
 numbers wait for Claude Code to refresh it.
 
 On a Mac where Claude Code rarely runs, the token would sit expired, so
-you can turn off Claude's **Passive mode** in Settings. Headroom then renews it the
+you can turn off **Passive mode** for that login in Settings. Headroom then renews it the
 same way Claude Code does: the refresh token goes to the same endpoint,
 and the new tokens are stored back in the keychain item (or
 `~/.claude/.credentials.json`) in the same shape, so Claude Code simply
@@ -184,25 +184,29 @@ The keychain is read and written through `/usr/bin/security`, which Claude
 Code's keychain item already trusts, so there is no password prompt.
 
 To leave a CLI's credentials alone, or to see more than one account, click
-Log In under that provider in Settings. Your browser opens to log headroom
+Log In beside "Add a managed login" in that provider's tab in Settings. Your browser opens to log headroom
 in on its own, like the iPhone app, as whoever the browser is logged in
 as, so for another account, switch to it in the browser. Those tokens go in your login keychain and headroom
 refreshes them itself. Each login gets its own row in the menu bar and
 section in the menu, after the CLI's credentials, and once a provider has
 more than one account they are numbered in that order, Claude 1 and Claude
-2. Click an account's heading in the menu to see who it is logged in as.
-Switch off "Use Claude Code CLI credentials" to leave those out and alone
-entirely.
+2. Click an account's heading in the menu to see who it is logged in as,
+and the arrow at its end to open the provider's usage page.
+Switch off `~/.claude` or `~/.codex` under Data Directories to leave the
+CLI's credentials out and alone entirely.
 
-If you run Claude Code with more than one `CLAUDE_CONFIG_DIR`, headroom
-shows each of their logins too. It finds the directories in your home
-folder by itself, any with "claude" in the name such as `~/.claude-work`,
-once Claude Code has logged in there. Add one kept elsewhere under
-"Another Claude Code directory" in Settings, and remove one there to leave
-it out. Headroom reads the login from the keychain item Claude Code names
-after the directory, or from its `.credentials.json`, and treats it like
-`~/.claude`'s, Passive mode included. A directory logged in to an account
-already shown, such as the same one as `~/.claude`, is left out.
+If you run Claude Code with more than one `CLAUDE_CONFIG_DIR`, or Codex
+with more than one `CODEX_HOME`, headroom shows each of their logins too.
+It finds the directories in your home folder by itself, any with "claude"
+or "codex" in the name such as `~/.claude-work`, once the CLI has logged in
+there. Add one kept elsewhere under Data Directories in Settings, and
+remove one there to leave it out. Headroom reads a Claude Code login from
+the keychain item Claude Code names after the directory, or from its
+`.credentials.json`, and treats it like `~/.claude`'s, with a Passive mode
+of its own. A Codex login comes from the directory's `auth.json` and is
+only ever read, like `~/.codex`'s. A directory logged in to an account
+already shown, such as the same one as `~/.claude`, joins that account in
+Settings instead of getting a row of its own in the menu.
 
 ## Staying out of trouble
 
