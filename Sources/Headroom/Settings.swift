@@ -171,8 +171,10 @@ final class SettingsModel: ObservableObject {
         // Back to the default, for whichever directory gets its number next.
         LoginPreferences.setPassive(id, true)
         Preferences.removedDirectories.append(path)
-        // One that joined another account was never fetched as its own.
-        if let account = accounts.first(where: { $0.id == id }) { forget(account) } else { updateAccounts() }
+        Preferences.menuBarLimits[id] = nil
+        // One that joined another account isn't fetched as its own.
+        if let account = accounts.first(where: { $0.id == id }) { engine.clear(account) }
+        updateAccounts()
     }
 
     /// Drops an account that is gone, with its numbers and its menu bar choice.
