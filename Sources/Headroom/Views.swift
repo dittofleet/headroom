@@ -287,7 +287,7 @@ func menuViews(engine: Engine, now: Date, showPace: Bool, remaining: Bool) -> [[
         let detail: HeaderView.Detail = fetching ? .text("Updating…") : state.snapshot.map { .age(since: $0.fetchedAt) } ?? .text("No data")
 
         let email = (provider as? MacAccount)?.email
-        var views: [NSView] = [HeaderView(name: provider.name, plan: state.snapshot?.plan, email: email, detail: detail, now: now, detailIsProblem: stale && !fetching)]
+        var views: [NSView] = [HeaderView(name: provider.name, plan: state.snapshot?.plan, email: email.map { (provider.id, $0) }, detail: detail, now: now, detailIsProblem: stale && !fetching)]
         views += (state.snapshot?.limits ?? []).map { LimitRowView(limit: $0, now: now, stale: stale, showPace: showPace, remaining: remaining) }
         if let notice = state.notice(at: now) {
             views.append(NoticeView(text: notice))
@@ -388,13 +388,17 @@ final class HeaderView: NSView, Ticking {
         case age(since: Date)
     }
 
+    /// The accounts whose email shows, until the menu closes.
+    static var revealed: Set<String> = []
+
     private let title: NSAttributedString
+    /// The account's id and who it is logged in as, shown once clicked.
+    private let email: (account: String, address: String)?
     private let detail: Detail
     private let detailAttributes: [NSAttributedString.Key: Any]
     var now: Date { didSet { needsDisplay = true } }
 
-    /// `email` tells apart a provider's logins of Headroom's own.
-    init(name: String, plan: String?, email: String?, detail: Detail, now: Date, detailIsProblem: Bool) {
+    init(name: String, plan: String?, email: (account: String, address: String)?, detail: Detail, now: Date, detailIsProblem: Bool) {
         let title = NSMutableAttributedString(string: name, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor,
         ])
@@ -403,12 +407,8 @@ final class HeaderView: NSView, Ticking {
                 .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
             ]))
         }
-        if let email {
-            title.append(NSAttributedString(string: "  \(email)", attributes: [
-                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor,
-            ]))
-        }
         self.title = title
+        self.email = email
         self.detail = detail
         self.detailAttributes = [
             // Even digits, so a ticking age doesn't wobble.
@@ -430,10 +430,23 @@ final class HeaderView: NSView, Ticking {
         let drawn = NSAttributedString(string: text, attributes: detailAttributes)
         let detailWidth = drawn.size().width
         drawn.draw(at: NSPoint(x: bounds.width - MenuMetrics.inset - detailWidth, y: 4))
+        let title = NSMutableAttributedString(attributedString: title)
+        if let email, Self.revealed.contains(email.account) {
+            title.append(NSAttributedString(string: "  \(email.address)", attributes: [
+                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor,
+            ]))
+        }
         // A long plan name gives way to the freshness rather than running into it.
         let titleWidth = bounds.width - MenuMetrics.inset * 2 - detailWidth - 8
         title.draw(with: NSRect(x: MenuMetrics.inset, y: 3, width: titleWidth, height: title.size().height),
                    options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+
+    /// Shows or hides who the account is logged in as.
+    override func mouseUp(with event: NSEvent) {
+        guard let email else { return }
+        if Self.revealed.remove(email.account) == nil { Self.revealed.insert(email.account) }
+        needsDisplay = true
     }
 }
 

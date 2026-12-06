@@ -307,14 +307,15 @@ private struct ServiceSettings: View {
                     Button("Remove") { model.removeDirectory(account) }
                 } label: {
                     Text(account.name)
-                    Text([(directory.path as NSString).abbreviatingWithTildeInPath, account.email].compactMap { $0 }.joined(separator: ", "))
+                    Text((directory.path as NSString).abbreviatingWithTildeInPath)
+                    if let email = account.email { HiddenEmail(email: email) }
                 }
             } else {
                 LabeledContent {
                     Button("Log Out") { model.logOut(account) }
                 } label: {
                     Text(account.name)
-                    if let email = account.email { Text(email) }
+                    if let email = account.email { HiddenEmail(email: email) }
                 }
             }
         }
@@ -344,6 +345,17 @@ private struct ServiceSettings: View {
                 Text("Its CLAUDE_CONFIG_DIR, with its own login")
             }
         }
+    }
+}
+
+/// Who an account is logged in as, shown once clicked.
+private struct HiddenEmail: View {
+    let email: String
+    @State private var shown = false
+
+    var body: some View {
+        Text(shown ? email : "Show email")
+            .onTapGesture { shown.toggle() }
     }
 }
 
