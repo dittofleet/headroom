@@ -58,12 +58,12 @@ final class SettingsModel: ObservableObject {
         engine.state(account).snapshot?.choices(at: Date())
     }
 
-    /// Without numbers, the choice as saved, or the session it defaults to.
+    /// Without numbers, the choice as saved, or Stacked, which it defaults to.
     func menuBarChoice(_ account: MacAccount) -> Binding<String> {
         Binding {
             let saved = Preferences.menuBarLimits[account.id]
             if saved == hiddenChoice { return hiddenChoice }
-            return self.engine.state(account).snapshot?.shownChoice(saved, at: Date()) ?? saved ?? "Session"
+            return self.engine.state(account).snapshot?.shownChoice(saved, at: Date()) ?? saved ?? stackedChoice
         } set: {
             Preferences.menuBarLimits[account.id] = $0
             self.changed()
@@ -374,7 +374,7 @@ private struct MenuBarChoice: View {
         let choices = model.menuBarChoices(account)
         let choice = model.menuBarChoice(account)
         Picker("Menu bar", selection: choice) {
-            ForEach(choices ?? [choice.wrappedValue == hiddenChoice ? "Session" : choice.wrappedValue], id: \.self) { Text($0) }
+            ForEach(choices ?? [choice.wrappedValue == hiddenChoice ? stackedChoice : choice.wrappedValue], id: \.self) { Text($0) }
             Divider()
             Text(hiddenChoice).tag(hiddenChoice)
         }

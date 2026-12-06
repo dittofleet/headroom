@@ -104,8 +104,7 @@ struct WidgetSettings: Equatable {
     /// Counting down what is left, rather than up with what is used.
     var showRemaining = false
     /// By account id: the label of the limit it leads with, or
-    /// `stackedChoice`. Without one, it leads with its session, as in the
-    /// Mac menu bar.
+    /// `stackedChoice`. Without one, it is Stacked, as in the Mac menu bar.
     var limits: [String: String] = [:]
 
     static var current: WidgetSettings {
