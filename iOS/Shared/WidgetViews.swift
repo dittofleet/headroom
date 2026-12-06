@@ -35,11 +35,12 @@ struct UsageEntry: TimelineEntry {
         row.snapshot?.stacked(at: date, choosing: settings.limits[row.id])
     }
 
-    /// Every limit, the headline first.
+    /// Every limit, the headline first, then the limit Stacked puts under it.
     func limitsLeadingWithHeadline(_ row: Row) -> [Limit] {
         let all = row.snapshot?.limits ?? []
         guard let headline = headline(row) else { return all }
-        return [headline] + all.filter { $0 != headline }
+        let lead = [headline] + (stacked(row).map { [$0.bottom] } ?? [])
+        return lead + all.filter { !lead.contains($0) }
     }
 
     /// For the widget gallery, before any sign-in: one account per service,
