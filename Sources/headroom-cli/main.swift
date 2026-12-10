@@ -27,9 +27,11 @@ let usage = """
 #else
 let usage = """
     usage: headroom \(providerIDs) [--json]
+           headroom update
 
     Prints your usage limits for one provider as Headroom last saw them.
     Headroom refreshes every 5 minutes while it runs. This never fetches.
+    `update` installs the latest Headroom and restarts it onto it.
 
       --json     machine-readable output, for agents and scripts
       --version  print the version
@@ -70,6 +72,11 @@ case "postinstall":
     exit(0)
 default:
     break
+}
+#else
+if arguments.first == "update" {
+    await AppUpdate.run()
+    exit(0)
 }
 #endif
 

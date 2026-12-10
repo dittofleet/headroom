@@ -32,8 +32,10 @@ public struct Updater: Sendable {
 
     static let asset = "Headroom.zip"
 
-    public static func github(bundleID: String, trust: Trust) -> Updater {
-        Updater(releases: .github, bundleID: bundleID, trust: trust)
+    /// Held to the team that signed the running code. Nil for a copy built
+    /// from source, which has no team to hold an update to.
+    public static func release(bundleID: String) -> Updater? {
+        ownTeamID().flatMap(Trust.team).map { Updater(releases: .github, bundleID: bundleID, trust: $0) }
     }
 
     public func latest() async throws -> Version {
@@ -97,7 +99,7 @@ public struct Updater: Sendable {
 
     /// The Developer ID team that signed the running app, or nil for an
     /// ad-hoc (built from source) copy.
-    public static func ownTeamID() -> String? {
+    static func ownTeamID() -> String? {
         var me: SecCode?
         var staticMe: SecStaticCode?
         var info: CFDictionary?
