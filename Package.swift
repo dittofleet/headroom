@@ -43,4 +43,7 @@ let package = Package(
 let linux: Set = ["HeadroomCore", "HeadroomBorrow", "headroom-cli", "HeadroomCoreTests", "HeadroomBorrowTests"]
 package.targets.removeAll { !linux.contains($0.name) }
 package.products.removeAll { !linux.contains($0.name) }
+#else
+// On a Mac the command also updates the app.
+package.targets.first { $0.name == "headroom-cli" }?.dependencies.append("HeadroomMac")
 #endif

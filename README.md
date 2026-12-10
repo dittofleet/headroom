@@ -67,7 +67,8 @@ latest release, and when there is a newer one it downloads and installs it
 in the background. It never restarts on its own: a dot appears on the icon
 and the menu offers "Restart to Update", and the new version also simply
 takes over the next time the app starts. "Check for Updates" in the menu
-looks right away.
+looks right away. From a shell, `headroom update` installs the latest
+release and restarts Headroom onto it.
 
 Because this app reads auth tokens, it will not install just anything the
 download URL returns. An update must be signed by the same Developer ID

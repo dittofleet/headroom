@@ -31,9 +31,8 @@ final class UpdateController {
 
     init() {
         current = Version(appVersion)
-        if let bundleID = Bundle.main.bundleIdentifier, current != nil, appURL.pathExtension == "app",
-           let trust = Updater.ownTeamID().flatMap(Updater.Trust.team) {
-            updater = .github(bundleID: bundleID, trust: trust)
+        if let bundleID = Bundle.main.bundleIdentifier, current != nil, appURL.pathExtension == "app" {
+            updater = .release(bundleID: bundleID)
         } else {
             updater = nil
         }
