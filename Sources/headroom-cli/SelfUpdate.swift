@@ -5,7 +5,7 @@ import HeadroomCore
 // The command keeps itself current the way every dittofleet CLI does (see
 // go-cli-kit): `headroom update`, and after a command, at most once a day,
 // a check that installs a newer release. Only on Linux: on a Mac the
-// command is part of the app, which updates itself.
+// command is part of the app, and `headroom update` updates the app.
 
 enum SelfUpdate {
     #if arch(arm64)

@@ -4,7 +4,8 @@ import HeadroomBorrow
 
 // On a Mac, shipped inside Headroom.app and linked onto the PATH as
 // `headroom`. It only reads what the running app last saved: fetching from
-// here would spend the same small quota the app depends on.
+// here would spend the same small quota the app depends on. `headroom
+// update` updates the app.
 //
 // On Linux there is no app, so it fetches itself, on the app's schedule:
 // only when the saved numbers are due, and once for all the calls waiting.

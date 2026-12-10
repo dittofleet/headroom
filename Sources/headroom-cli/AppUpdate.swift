@@ -41,7 +41,7 @@ enum AppUpdate {
         else { return }
 
         print("Restarting Headroom...")
-        running.terminate()
+        guard running.terminate() else { fail("couldn't quit Headroom. Quit and open it to finish the update.") }
         while kill(running.processIdentifier, 0) == 0 { try? await Task.sleep(for: .milliseconds(200)) }
         _ = await Subprocess.run("/usr/bin/open", [app.path])
     }
