@@ -245,44 +245,50 @@ final class SettingsModel: ObservableObject {
     }
 }
 
-struct SettingsView: View {
+/// A toolbar tab per page, each fitting the window to itself.
+@MainActor
+func settingsTabs(_ model: SettingsModel) -> NSTabViewController {
+    let tabs = NSTabViewController()
+    tabs.tabStyle = .toolbar
+    tabs.canPropagateSelectedChildViewControllerTitle = false
+    func add(_ label: String, _ image: NSImage?, _ page: some View) {
+        // On the window's own background, so the sections are the only cards.
+        let host = NSHostingController(rootView: Form { page }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(width: 480)
+            .fixedSize())
+        host.sizingOptions = .preferredContentSize
+        let item = NSTabViewItem(viewController: host)
+        item.label = label
+        item.image = image
+        tabs.addTabViewItem(item)
+    }
+    add("General", NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil), GeneralSettings(model: model))
+    for service in appServices {
+        add(service.name, service.image, ServiceSettings(model: model, service: service))
+    }
+    return tabs
+}
+
+private struct GeneralSettings: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        TabView {
-            general.tabItem { Text("General") }
-            ForEach(appServices, id: \.id) { service in
-                page { ServiceSettings(model: model, service: service) }
-                    .tabItem { Text(service.name) }
-            }
-        }
-        .padding()
-    }
-
-    private func page(@ViewBuilder _ content: () -> some View) -> some View {
-        Form(content: content)
-            .formStyle(.grouped)
-            .frame(width: 480)
-            .fixedSize()
-    }
-
-    private var general: some View {
-        page {
-            Toggle("Show numbers in menu bar", isOn: $model.showNumbers)
-            Toggle("Show pace marker", isOn: $model.showPace)
-            Toggle("Show remaining instead of used", isOn: $model.showRemaining)
-            Toggle("Start at login", isOn: $model.startAtLogin)
-            if let tool = model.commandLineTool {
-                LabeledContent {
-                    switch tool.state {
-                    case .installed: Button("Uninstall") { model.uninstallCommandLineTool() }
-                    case .stale: Button("Repair") { model.installCommandLineTool() }
-                    case .missing, .foreign: Button("Install") { model.installCommandLineTool() }
-                    }
-                } label: {
-                    Text("Command line tool")
-                    Text("`headroom` prints the numbers for agents and scripts")
+        Toggle("Show numbers in menu bar", isOn: $model.showNumbers)
+        Toggle("Show pace marker", isOn: $model.showPace)
+        Toggle("Show remaining instead of used", isOn: $model.showRemaining)
+        Toggle("Start at login", isOn: $model.startAtLogin)
+        if let tool = model.commandLineTool {
+            LabeledContent {
+                switch tool.state {
+                case .installed: Button("Uninstall") { model.uninstallCommandLineTool() }
+                case .stale: Button("Repair") { model.installCommandLineTool() }
+                case .missing, .foreign: Button("Install") { model.installCommandLineTool() }
                 }
+            } label: {
+                Text("Command line tool")
+                Text("`headroom` prints the numbers for agents and scripts")
             }
         }
     }

@@ -1,7 +1,6 @@
 import AppKit
 import HeadroomCore
 import HeadroomMac
-import SwiftUI
 
 let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
 
@@ -159,9 +158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func openSettings() {
         if settingsWindow == nil {
-            let window = SettingsWindow(contentViewController: NSHostingController(rootView: SettingsView(model: settings)))
+            let window = SettingsWindow(contentViewController: settingsTabs(settings))
             window.title = "Headroom Settings"
             window.styleMask = [.titled, .closable]
+            window.toolbarStyle = .preference
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
