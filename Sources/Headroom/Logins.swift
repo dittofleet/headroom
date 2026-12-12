@@ -5,9 +5,9 @@ import HeadroomBorrow
 
 /// Every provider, in menu order, and the ways Settings lets it be fetched.
 let appServices: [MacService] = [
-    MacService(borrowed: ClaudeCodeProvider(), cli: "Claude Code CLI", directories: ClaudeCodeDirectory.self, refreshesCLICredentials: true) { ClaudeAccountProvider(store: accountStore, id: $0) },
-    MacService(borrowed: CodexCLIProvider(), cli: "Codex CLI", directories: CodexDirectory.self, refreshesCLICredentials: false) { CodexAccountProvider(store: accountStore, id: $0) },
-    MacService(borrowed: AntigravityProvider(), cli: "Antigravity CLI", directories: nil, refreshesCLICredentials: false, login: nil),
+    MacService(borrowed: ClaudeCodeProvider(), cli: "Claude Code CLI", directories: ClaudeCodeDirectory.self, refreshesCLICredentials: true, mark: Mark.claude) { ClaudeAccountProvider(store: accountStore, id: $0) },
+    MacService(borrowed: CodexCLIProvider(), cli: "Codex CLI", directories: CodexDirectory.self, refreshesCLICredentials: false, mark: Mark.codex) { CodexAccountProvider(store: accountStore, id: $0) },
+    MacService(borrowed: AntigravityProvider(), cli: "Antigravity CLI", directories: nil, refreshesCLICredentials: false, mark: Mark.antigravity, login: nil),
 ]
 
 /// Headroom's own logins, for any number of accounts of a provider.
@@ -47,6 +47,8 @@ struct MacService {
     let directories: (any CLIDirectory.Type)?
     /// Whether expired CLI credentials are refreshed, outside Passive mode.
     let refreshesCLICredentials: Bool
+    /// SVG path data for its Settings tab.
+    let mark: String
     /// The login stored under an id. Nil when Headroom can't log in on its own.
     let login: ((String) -> any AccountProvider)?
 
