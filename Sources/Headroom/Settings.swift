@@ -201,6 +201,12 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    /// Picks up logins that changed in place, as when `claude login` switches
+    /// accounts. The engine drops the numbers of the one before.
+    func syncAccounts() {
+        if appAccounts() != accounts { updateAccounts() }
+    }
+
     /// Fetches only what is new: the other accounts' numbers still stand.
     /// `new` accounts drop whatever numbers a former one with the same id left.
     private func updateAccounts(new: [String] = []) {

@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // countdowns and rolled-over windows honest in between.
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.settings.syncAccounts()
                 self?.settings.detectDirectories()
                 self?.engine.refresh()
                 self?.updates.tick()
@@ -64,7 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] _ in
             // Give the network a moment to come back after wake.
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-                MainActor.assumeIsolated { self?.engine.refresh() }
+                MainActor.assumeIsolated {
+                    self?.settings.syncAccounts()
+                    self?.engine.refresh()
+                }
             }
         }
     }
@@ -130,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Menu
 
     func menuWillOpen(_ menu: NSMenu) {
+        settings.syncAccounts()
         menuIsOpen = true
         buildMenu(now: Date())
         // Looking is the moment freshness matters; still bounded by the
@@ -164,6 +169,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.toolbarStyle = .preference
             window.isReleasedWhenClosed = false
             window.center()
+            // Back from a terminal where the login may have changed.
+            NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.settings.syncAccounts() }
+            }
             settingsWindow = window
         }
         // It doesn't follow changes while closed.

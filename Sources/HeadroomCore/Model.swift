@@ -150,7 +150,14 @@ public protocol Provider: Sendable {
     var glyph: String { get }
     /// Nil for a provider with no usage page on the web.
     var usageURL: URL? { get }
+    /// Who this provider is logged in as, when known. When it changes,
+    /// cached numbers belong to a different session.
+    var account: String? { get }
     func fetch() async -> Result<Snapshot, FetchFailure>
+}
+
+public extension Provider {
+    var account: String? { nil }
 }
 
 /// Where a limit stands: fine, needing attention, or nearly gone.
@@ -170,6 +177,8 @@ public struct ProviderState: Codable, Sendable {
     /// Server-mandated cooldown. Unlike `nextFetchAt`, this also blocks
     /// manual refreshes.
     public var throttledUntil: Date = .distantPast
+    /// The account these numbers and cooldowns belong to, when known.
+    public var account: String?
 
     public init() {}
 
@@ -188,5 +197,6 @@ public struct ProviderState: Codable, Sendable {
         lastError = try? values.decodeIfPresent(String.self, forKey: .lastError)
         nextFetchAt = (try? values.decodeIfPresent(Date.self, forKey: .nextFetchAt)) ?? .distantPast
         throttledUntil = (try? values.decodeIfPresent(Date.self, forKey: .throttledUntil)) ?? .distantPast
+        account = try? values.decodeIfPresent(String.self, forKey: .account)
     }
 }

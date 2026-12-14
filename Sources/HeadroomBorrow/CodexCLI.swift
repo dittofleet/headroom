@@ -59,6 +59,7 @@ public struct CodexCLIProvider: Provider {
     public var name: String { Self.base.name }
     public var glyph: String { Self.base.glyph }
     public var usageURL: URL? { Self.base.usageURL }
+    public var account: String? { directory.account().id }
 
     public init(id: String = CodexProvider().id, directory: CodexDirectory = .standard) {
         self.id = id

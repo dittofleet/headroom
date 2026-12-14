@@ -246,6 +246,7 @@ private let now = Date(timeIntervalSince1970: 1_789_873_000)
 private struct StubProvider: Provider {
     var id = "stub", name = "Stub", glyph = "S"
     let usageURL = URL(string: "https://example.com")
+    var account: String? = nil
     func fetch() async -> Result<Snapshot, FetchFailure> { .failure(FetchFailure("unused")) }
 }
 
@@ -275,6 +276,73 @@ private struct StubProvider: Provider {
     #expect(engine.state(provider).snapshot == nil)
     #expect(!engine.isDue(provider, manual: true, now: now.addingTimeInterval(300)))
     #expect(engine.isDue(provider, manual: true, now: now.addingTimeInterval(601)))
+
+    // Switching to another account can drop the old account's cooldown too.
+    engine.clear(provider, keepCooldown: false)
+    #expect(engine.isDue(provider, manual: false, now: now))
+}
+
+@MainActor @Test func engineDropsCachedStateWhenAccountChanges() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("headroom-account-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let snapshot = Snapshot(limits: [Limit(kind: .session, label: "Session", percent: 42, resetsAt: nil, windowSeconds: nil)], plan: "Ultra", fetchedAt: now)
+
+    let first = StubProvider(id: "claude", account: "user1/org1")
+    let initial = Engine(providers: [first], cacheFile: file)
+    initial.apply(.success(snapshot), to: first, now: now)
+    initial.apply(.failure(FetchFailure("Rate limited", retryAfter: 600)), to: first, now: now)
+    #expect(initial.state(first).account == "user1/org1")
+
+    // Same account keeps its snapshot and cooldown across restarts.
+    let same = Engine(providers: [first], cacheFile: file)
+    #expect(same.state(first).snapshot == snapshot)
+    #expect(!same.isDue(first, manual: true, now: now.addingTimeInterval(300)))
+
+    // Switching to a different account drops both the old snapshot and cooldown.
+    let second = StubProvider(id: "claude", account: "user2/org2")
+    let switched = Engine(providers: [second], cacheFile: file)
+    #expect(switched.state(second).snapshot == nil)
+    #expect(switched.state(second).lastError == nil)
+    #expect(switched.state(second).account == "user2/org2")
+    #expect(switched.isDue(second, manual: false, now: now))
+
+    // An unknown login, as when logged out or caught mid-write, keeps the
+    // numbers and who they belong to.
+    switched.apply(.success(snapshot), to: second, now: now)
+    let unknown = StubProvider(id: "claude", account: nil)
+    let signedOut = Engine(providers: [unknown], cacheFile: file)
+    signedOut.apply(.failure(FetchFailure("Not signed in to Claude Code")), to: unknown, now: now)
+    #expect(signedOut.state(unknown).snapshot == snapshot)
+    #expect(signedOut.state(unknown).account == "user2/org2")
+    #expect(!signedOut.isDue(unknown, manual: false, now: now.addingTimeInterval(30)))
+
+    // Logging in to another account after that drops the backoff at once.
+    let signedBackIn = Engine(providers: [first], cacheFile: file)
+    #expect(signedBackIn.state(first).lastError == nil)
+    #expect(signedBackIn.isDue(first, manual: false, now: now.addingTimeInterval(30)))
+}
+
+@MainActor @Test func engineDropsStateWhenALoginChangesWhileRunning() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("headroom-account-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let snapshot = Snapshot(limits: [], plan: nil, fetchedAt: now)
+    let first = StubProvider(id: "claude", account: "user1/org1")
+    let other = StubProvider(id: "codex", account: "user3")
+    let engine = Engine(providers: [first, other], cacheFile: file)
+    engine.apply(.success(snapshot), to: first, now: now)
+    engine.apply(.success(snapshot), to: other, now: now)
+    engine.apply(.failure(FetchFailure("Rate limited", retryAfter: 600)), to: first, now: now)
+
+    // The same login set again keeps its numbers.
+    engine.providers = [first, other]
+    #expect(engine.state(first).snapshot == snapshot)
+
+    // Another account drops its numbers and cooldown, and only its own.
+    let second = StubProvider(id: "claude", account: "user2/org2")
+    engine.providers = [second, other]
+    #expect(engine.state(second).snapshot == nil)
+    #expect(engine.isDue(second, manual: true, now: now))
+    #expect(engine.state(other).snapshot == snapshot)
 }
 
 /// A fetch that waits until let go, and notes whether it was cancelled.
@@ -390,8 +458,10 @@ private struct CountingProvider: Provider {
     var state = ProviderState()
     state.snapshot = Snapshot(limits: [Limit(kind: .weekly, label: "Weekly", percent: 5, resetsAt: now, windowSeconds: 1)], plan: "Max", fetchedAt: now)
     state.lastError = "Offline"
+    state.account = "user1/org1"
     let decoded = try JSONDecoder().decode(ProviderState.self, from: JSONEncoder().encode(state))
-    #expect(decoded.snapshot == state.snapshot && decoded.lastError == "Offline")
+    #expect(decoded.snapshot == state.snapshot && decoded.lastError == "Offline" && decoded.account == "user1/org1")
+    #expect(states["claude"]?.account == nil)
 }
 
 @MainActor @Test func engineNeverPollsFasterThanTheFloor() {
