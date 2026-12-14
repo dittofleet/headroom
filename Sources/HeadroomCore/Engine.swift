@@ -30,9 +30,13 @@ public final class Engine {
         return try? JSONDecoder().decode([String: ProviderState].self, from: data)
     }
 
-    /// Settable, for the phone, whose accounts come and go.
+    /// Settable, for the phone, whose accounts come and go, and for logins
+    /// that change.
     public var providers: [any Provider] {
-        didSet { onChange?() }
+        didSet {
+            dropStaleAccounts()
+            onChange?()
+        }
     }
     private var states: [String: ProviderState]
     public var onChange: (() -> Void)?
@@ -51,6 +55,7 @@ public final class Engine {
         self.providers = providers
         self.cacheFile = cacheFile
         states = Self.load(cacheFile) ?? [:]
+        dropStaleAccounts()
     }
 
     /// Picks up what another process sharing the cache file has saved since,
@@ -58,6 +63,7 @@ public final class Engine {
     public func reload() {
         guard let saved = Self.load(cacheFile) else { return }
         states = saved
+        dropStaleAccounts()
         onChange?()
     }
 
@@ -83,16 +89,29 @@ public final class Engine {
     /// belonged to a session that is gone, and so does a fetch under way.
     /// That fetch still runs to the end, since it may be partway through
     /// rotating a refresh token, but its result is dropped. A server
-    /// cooldown stands, since it may be the account's.
-    public func clear(_ provider: any Provider) {
+    /// cooldown stands, since it may be the account's, unless told otherwise.
+    public func clear(_ provider: any Provider, keepCooldown: Bool = true) {
         inFlight[provider.id] = nil
         generations[provider.id, default: 0] += 1
         lastAttempt[provider.id] = nil
         update(provider.id) { state in
             var cleared = ProviderState()
-            cleared.throttledUntil = state?.throttledUntil ?? .distantPast
-            cleared.nextFetchAt = cleared.throttledUntil
+            cleared.account = provider.account
+            if keepCooldown {
+                cleared.throttledUntil = state?.throttledUntil ?? .distantPast
+                cleared.nextFetchAt = cleared.throttledUntil
+            }
             state = cleared
+        }
+    }
+
+    /// Drops numbers that belonged to another login than the one each
+    /// provider has now, and the cooldown of an account it knew. An unknown
+    /// login changes nothing: a config file caught mid-write reads as one.
+    private func dropStaleAccounts() {
+        for provider in providers {
+            guard let saved = states[provider.id], let account = provider.account, saved.account != account else { continue }
+            clear(provider, keepCooldown: saved.account == nil)
         }
     }
 
@@ -166,6 +185,7 @@ public final class Engine {
         inFlight[provider.id] = nil
         update(provider.id) { stored in
             var state = stored ?? ProviderState()
+            if let account = provider.account { state.account = account }
             switch result {
             case .success(let snapshot):
                 state.snapshot = snapshot

@@ -172,6 +172,7 @@ public struct ClaudeCodeProvider: Provider {
     public var name: String { Self.base.name }
     public var glyph: String { Self.base.glyph }
     public var usageURL: URL? { Self.base.usageURL }
+    public var account: String? { directory.account().id }
 
     public init(id: String = ClaudeProvider().id, directory: ClaudeCodeDirectory = .standard) {
         self.id = id

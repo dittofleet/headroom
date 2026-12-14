@@ -121,23 +121,29 @@ struct MacService {
         }
         return accounts.enumerated().map { index, account in
             let number = accounts.count > 1 ? "\(index + 1)" : ""
-            return MacAccount(provider: account.provider, name: [name, number].filter { !$0.isEmpty }.joined(separator: " "), glyph: borrowed.glyph + number, email: account.email, directories: account.directories)
+            return MacAccount(provider: account.provider, name: [name, number].filter { !$0.isEmpty }.joined(separator: " "), glyph: borrowed.glyph + number, email: account.email, account: account.account, directories: account.directories)
         }
     }
 }
 
 /// One account in the menu.
-struct MacAccount: Provider {
+struct MacAccount: Provider, Equatable {
     let provider: any Provider
     let name: String
     let glyph: String
     /// Who it is logged in as, when known.
     let email: String?
+    /// Same across every CLI directory logged in to this account.
+    let account: String?
     /// The CLI directories logged in to it. Only the first is read.
     let directories: [String]
 
     var id: String { provider.id }
     var usageURL: URL? { provider.usageURL }
+
+    static func == (a: Self, b: Self) -> Bool {
+        (a.id, a.name, a.glyph, a.email, a.account, a.directories) == (b.id, b.name, b.glyph, b.email, b.account, b.directories)
+    }
 
     func fetch() async -> Result<Snapshot, FetchFailure> {
         await provider.fetch()

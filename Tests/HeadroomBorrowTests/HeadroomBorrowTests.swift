@@ -57,9 +57,36 @@ private let now = Date(timeIntervalSince1970: 1_789_873_000)
         .replacingOccurrences(of: "=", with: "")
     try Data(#"{"tokens": {"access_token": "t", "account_id": "team", "id_token": "h.\#(claims).s"}}"#.utf8)
         .write(to: directory.appendingPathComponent("auth.json"))
-    let account = CodexDirectory(directory).account()
+    let codexDir = CodexDirectory(directory)
+    let account = codexDir.account()
     // Members of one team share its account id, so the user tells them apart.
     #expect(account.email == "me@example.com" && account.id == "user/team")
+    #expect(CodexCLIProvider(id: "codex-1", directory: codexDir).account == "user/team")
+}
+
+@Test func claudeCodeDirectoryAccountTracksLoginChanges() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let config = directory.appendingPathComponent(".claude.json")
+    let claudeDir = ClaudeCodeDirectory(directory)
+    let provider = ClaudeCodeProvider(id: "claude-1", directory: claudeDir)
+
+    try Data(#"{"oauthAccount": {"emailAddress": "a@example.com", "accountUuid": "u1", "organizationUuid": "o1"}}"#.utf8)
+        .write(to: config)
+    #expect(claudeDir.account().email == "a@example.com" && claudeDir.account().id == "u1/o1")
+    #expect(provider.account == "u1/o1")
+
+    // Switching logins updates both the email and account identity immediately.
+    try Data(#"{"oauthAccount": {"emailAddress": "b@example.com", "accountUuid": "u2", "organizationUuid": "o2"}}"#.utf8)
+        .write(to: config)
+    #expect(claudeDir.account().email == "b@example.com" && claudeDir.account().id == "u2/o2")
+    #expect(provider.account == "u2/o2")
+
+    // Logging out removes the account identity.
+    try Data("{}".utf8).write(to: config)
+    #expect(claudeDir.account().email == nil && claudeDir.account().id == nil)
+    #expect(provider.account == nil)
 }
 
 @Test func claudeKeychainWriteSwitchesToArgumentsPastSecurityLineLimit() throws {
