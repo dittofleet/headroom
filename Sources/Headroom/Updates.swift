@@ -1,81 +1,39 @@
 import AppKit
 import HeadroomCore
+import HeadroomDesktop
 import HeadroomMac
 
-/// Keeps the installed app current: checks a few times a day and installs
-/// what it finds. The new copy is on disk from then on, and takes over when
-/// you choose "Restart to Update" or the app next starts for any reason.
-/// Only release builds update themselves;
-/// a copy built from source has no signing team to hold an update to, and
-/// is updated the way it was installed.
+extension Updater: AppUpdater {}
+
+/// Keeps the installed macOS app current: delegates update scheduling and state
+/// to `DesktopUpdateController` and handles macOS process relaunch.
 @MainActor
 final class UpdateController {
-    static let checkInterval: TimeInterval = 6 * 3600
-    private static let lastCheckKey = "lastUpdateCheck"
-    /// `defaults write io.github.dittofleet.headroom autoUpdate -bool false`
-    private static let enabledKey = "autoUpdate"
-
-    private let current: Version?
-    private let updater: Updater?
-    private let appURL = InstalledApp.url
-    private var busy = false
-    /// Installed on disk and waiting for a restart.
-    private(set) var installed: Version?
-
-    /// Shown in the menu next to the version, so kept short: a long line
-    /// would stretch the menu wider than its fixed-width rows.
-    private(set) var status: String?
-    /// The full reason behind a failed update, for the tooltip.
-    private(set) var detail: String?
-    var onChange: (() -> Void)?
+    let controller: DesktopUpdateController
 
     init() {
-        current = Version(appVersion)
-        if let bundleID = Bundle.main.bundleIdentifier, current != nil, appURL.pathExtension == "app" {
-            updater = .release(bundleID: bundleID)
+        let appURL = InstalledApp.url
+        let updater: (any AppUpdater)?
+        if let bundleID = Bundle.main.bundleIdentifier, appURL.pathExtension == "app",
+           let release = Updater.release(bundleID: bundleID) {
+            updater = release
         } else {
             updater = nil
         }
+        controller = DesktopUpdateController(
+            currentVersion: appVersion,
+            updater: updater,
+            targetURL: appURL
+        )
     }
 
-    var canUpdate: Bool { updater != nil }
-
-    /// Called every minute; does something a few times a day.
-    func tick(now: Date = Date()) {
-        guard installed == nil, UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true else { return }
-        let last = UserDefaults.standard.object(forKey: Self.lastCheckKey) as? Date ?? .distantPast
-        // A clock set backwards must not postpone the next check forever.
-        if now.timeIntervalSince(last) >= Self.checkInterval || last > now { check() }
+    var onChange: (() -> Void)? {
+        get { controller.onChange }
+        set { controller.onChange = newValue }
     }
 
-    func check() {
-        guard let updater, let current, !busy, installed == nil else { return }
-        busy = true
-        // Recorded up front: a failing check waits its turn like any other.
-        UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
-        set(status: "Checking for updates…")
-        Task {
-            do {
-                let latest = try await updater.latest()
-                if latest > current {
-                    set(status: "Installing \(latest)…")
-                    try await updater.install(latest, over: appURL)
-                    installed = latest
-                    set(status: "\(latest) is ready")
-                } else {
-                    set(status: "Up to date")
-                }
-            } catch {
-                set(status: "Update failed", detail: error.localizedDescription)
-            }
-            busy = false
-        }
-    }
-
-    private func set(status: String, detail: String? = nil) {
-        (self.status, self.detail) = (status, detail)
-        onChange?()
-    }
+    func tick(now: Date = Date()) { controller.tick(now: now) }
+    func check() { controller.check() }
 
     /// Start the copy now on disk in place of this one.
     func restart() {
@@ -83,7 +41,7 @@ final class UpdateController {
         // run beside the first.
         let waiter = Process()
         waiter.executableURL = URL(fileURLWithPath: "/bin/sh")
-        waiter.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"", "sh", "\(getpid())", appURL.path]
+        waiter.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"", "sh", "\(getpid())", controller.targetURL.path]
         guard (try? waiter.run()) != nil else { return }
         NSApp.terminate(nil)
     }

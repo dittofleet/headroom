@@ -1,5 +1,8 @@
 import Foundation
 import Testing
+#if os(Windows)
+import WinSDK
+#endif
 @testable import HeadroomCore
 
 private let now = Date(timeIntervalSince1970: 1_789_873_000)
@@ -532,3 +535,83 @@ private struct CountingProvider: Provider {
     let (a, b, c) = try (#require(Version("v0.9.9")), #require(Version("v0.10.0")), #require(Version("v1.0.0")))
     #expect(a < b && b < c && !(b < a))
 }
+
+@Test func atomicFileOverwritesRepeatedly() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("headroom-atomic-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let target = dir.appendingPathComponent("nested/state.json")
+
+    for i in 1...5 {
+        let payload = Data("{\"generation\":\(i)}".utf8)
+        try AtomicFile.write(payload, to: target)
+        #expect(try Data(contentsOf: target) == payload)
+    }
+
+    // No temp files left behind after atomic swaps.
+    let siblings = try FileManager.default.contentsOfDirectory(atPath: target.deletingLastPathComponent().path)
+    #expect(siblings == ["state.json"])
+}
+
+@Test func ephemeralPreferenceStoreRoundTripsTypes() {
+    let store = PreferenceStore.ephemeral()
+    #expect(store.bool(forKey: "flag", default: true) == true)
+    store.set(false, forKey: "flag")
+    #expect(store.bool(forKey: "flag", default: true) == false)
+
+    store.set(["a", "b"], forKey: "arr")
+    #expect(store.stringArray(forKey: "arr") == ["a", "b"])
+
+    store.set(["claude": "Session"], forKey: "dict")
+    #expect(store.stringDictionary(forKey: "dict") == ["claude": "Session"])
+
+    store.set(1700000123.5, forKey: "ts")
+    #expect(store.double(forKey: "ts") == 1700000123.5)
+}
+
+#if os(Windows)
+@Test func atomicFileRetriesPastTransientOpenReader() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("headroom-atomic-retry-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let target = dir.appendingPathComponent("credentials.json")
+    try AtomicFile.write(Data("old".utf8), to: target)
+
+    // Hold a reader open briefly without FILE_SHARE_DELETE, simulating antivirus or a CLI read.
+    let reader: HANDLE? = target.path.replacingOccurrences(of: "/", with: "\\").withCString(encodedAs: UTF16.self) { wide in
+        CreateFileW(wide, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+    }
+    #expect(reader != nil && reader != INVALID_HANDLE_VALUE)
+    let rawHandle = UInt(bitPattern: reader)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.15) {
+        if let h = HANDLE(bitPattern: rawHandle) { CloseHandle(h) }
+    }
+
+    try AtomicFile.write(Data("rotated-token".utf8), to: target)
+    #expect(try String(contentsOf: target, encoding: .utf8) == "rotated-token")
+}
+
+@Test func fileBackedPreferenceStoreReloadsExternalEdits() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("headroom-prefs-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("preferences.json")
+
+    let store = PreferenceStore.fileBacked(at: file)
+    store.set(true, forKey: "showPace")
+    #expect(store.bool(forKey: "autoUpdate", default: true) == true)
+
+    // Simulate a user manually editing preferences.json while the app runs.
+    let edited = Data("{\"autoUpdate\": false, \"showPace\": true}\n".utf8)
+    try AtomicFile.write(edited, to: file)
+
+    #expect(store.bool(forKey: "autoUpdate", default: true) == false)
+
+    // Saving another preference preserves the manual edit.
+    store.set(1700000000.0, forKey: "lastUpdateCheck")
+    #expect(store.bool(forKey: "autoUpdate", default: true) == false)
+
+    // A typo in it doesn't cost the rest of the file.
+    let typo = Data("{\"autoUpdate\": false,, \"showPace\": true}\n".utf8)
+    try AtomicFile.write(typo, to: file)
+    store.set(true, forKey: "showNumbers")
+    #expect(try Data(contentsOf: file) == typo)
+}
+#endif

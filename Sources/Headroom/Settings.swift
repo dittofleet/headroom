@@ -1,29 +1,23 @@
 import AppKit
-import HeadroomAccounts
-import HeadroomBorrow
 import HeadroomCore
+import HeadroomDesktop
 import HeadroomMac
 import SwiftUI
 
-/// What the Settings window shows and changes. The preferences stay where
-/// they live, and this reads them fresh and redraws the menu bar after a
-/// change.
+/// SwiftUI adapter over the shared `DesktopSettings`, adding macOS-specific
+/// login-item toggling, CLI symlink management, `NSOpenPanel`, and `NSAlert`.
 @MainActor
 final class SettingsModel: ObservableObject {
-    let engine: Engine
+    let desktop: DesktopSettings
     /// Nil when this build has no CLI next to it to link.
     let commandLineTool: CLILink?
     private let onChange: () -> Void
 
-    /// The provider waiting on a browser login.
-    @Published private(set) var loggingIn: String?
-    private var signIn: LoopbackSignIn?
-    private var detectingDirectories = false
-
     init(engine: Engine, commandLineTool: CLILink?, onChange: @escaping () -> Void) {
-        self.engine = engine
+        self.desktop = DesktopSettings(engine: engine)
         self.commandLineTool = commandLineTool
         self.onChange = onChange
+        self.desktop.onChange = { [weak self] in self?.changed() }
     }
 
     private func changed() {
@@ -34,110 +28,78 @@ final class SettingsModel: ObservableObject {
     // MARK: Menu bar
 
     var showNumbers: Bool {
-        get { Preferences.showNumbers }
-        set { Preferences.showNumbers = newValue; changed() }
+        get { desktop.showNumbers }
+        set { desktop.showNumbers = newValue }
     }
 
     var showPace: Bool {
-        get { Preferences.showPace }
-        set { Preferences.showPace = newValue; changed() }
+        get { desktop.showPace }
+        set { desktop.showPace = newValue }
     }
 
     var showRemaining: Bool {
-        get { Preferences.showRemaining }
-        set { Preferences.showRemaining = newValue; changed() }
+        get { desktop.showRemaining }
+        set { desktop.showRemaining = newValue }
     }
 
-    /// Every account in the menu, each with its own menu bar choice.
-    var accounts: [MacAccount] {
-        engine.providers.compactMap { $0 as? MacAccount }
+    /// The provider waiting on a browser login.
+    var loggingIn: String? { desktop.loggingIn }
+
+    func menuBarChoices(_ account: DesktopAccount) -> [String]? {
+        desktop.menuBarChoices(for: account)
     }
 
-    /// Nil until it has numbers, since the limits differ by account.
-    func menuBarChoices(_ account: MacAccount) -> [String]? {
-        engine.state(account).snapshot?.choices(at: Date())
-    }
-
-    /// Without numbers, the choice as saved, or Stacked, which it defaults to.
-    func menuBarChoice(_ account: MacAccount) -> Binding<String> {
+    func menuBarChoice(_ account: DesktopAccount) -> Binding<String> {
         Binding {
-            let saved = Preferences.menuBarLimits[account.id]
-            if saved == hiddenChoice { return hiddenChoice }
-            return self.engine.state(account).snapshot?.shownChoice(saved, at: Date()) ?? saved ?? stackedChoice
+            self.desktop.shownMenuBarChoice(for: account)
         } set: {
-            Preferences.menuBarLimits[account.id] = $0
-            self.changed()
+            self.desktop.setMenuBarChoice($0, for: account.id)
         }
     }
 
     // MARK: Credentials
 
-    func usesCLICredentials(_ service: MacService) -> Binding<Bool> {
+    func usesCLICredentials(_ service: DesktopService) -> Binding<Bool> {
         Binding {
             service.usesCLICredentials
         } set: { uses in
-            // Its numbers go with it, so `headroom` doesn't keep printing them.
-            if !uses, let account = self.accounts.first(where: { $0.id == service.id }) { self.engine.clear(account) }
-            LoginPreferences.setUsesCLICredentials(service.id, uses)
-            self.updateAccounts()
+            self.desktop.setUsesCLICredentials(uses, for: service)
         }
     }
 
-    /// For the CLI's login shown as account `id`.
     func passiveMode(_ id: String) -> Binding<Bool> {
         Binding {
-            LoginPreferences.isPassive(id)
+            self.desktop.isPassive(id)
         } set: {
-            LoginPreferences.setPassive(id, $0)
-            self.changed()
+            self.desktop.setPassive($0, for: id)
         }
     }
 
-    /// The service's accounts in the menu: its CLI's credentials, its logins
-    /// of Headroom's own and other directories.
-    func logins(_ service: MacService) -> [MacAccount] {
-        accounts.filter { $0.id == service.id || service.number($0.id) != nil }
+    func logins(_ service: DesktopService) -> [DesktopAccount] {
+        desktop.logins(for: service)
     }
 
-    func logOut(_ account: MacAccount) {
-        guard accountStore.remove(account.id) else {
-            alert("Couldn't log out of \(account.name)", "The keychain refused to remove the login.")
-            return
-        }
-        forget(account)
-    }
-
-    /// Adds a login. One at a time: starting another cancels the one waiting.
-    func logIn(_ service: MacService) {
-        guard let client = service.login?("").client else { return }
-        cancelLogIn()
-        let signIn = LoopbackSignIn.browser()
-        self.signIn = signIn
-        loggingIn = service.id
-        Task {
-            let result = await signIn.runInBrowser(client)
-            // Cancelled, or replaced by another login, at any point.
-            guard self.signIn === signIn else { return }
-            self.signIn = nil
-            loggingIn = nil
-            switch result {
-            case .success(let tokens):
-                let id = service.newAccountID()
-                guard accountStore.save(tokens, for: id) else {
-                    alert("Couldn't save the \(service.name) login", "Logged in, but the keychain refused it.")
-                    return
-                }
-                updateAccounts(new: [id])
-            case .failure(let failure):
-                alert("Couldn't log in to \(service.name)", failure.message)
-            case nil:
-                break
-            }
+    func logOut(_ account: DesktopAccount) {
+        desktop.logOut(account, storeFailureMessage: "The keychain refused to remove the login.") { title, detail in
+            alert(title, detail)
         }
     }
 
-    /// Adds the CLI's login in another directory, once there is one.
-    func addDirectory(_ service: MacService) {
+    func logIn(_ service: DesktopService) {
+        desktop.logIn(
+            service,
+            openURL: { NSWorkspace.shared.open($0) },
+            saveFailureMessage: "Logged in, but the keychain refused it."
+        ) { title, detail in
+            alert(title, detail)
+        }
+    }
+
+    func cancelLogIn() {
+        desktop.cancelLogIn()
+    }
+
+    func addDirectory(_ service: DesktopService) {
         guard let kind = service.directories else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -148,72 +110,21 @@ final class SettingsModel: ObservableObject {
         panel.prompt = "Add"
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let directory = kind.init(url)
-        let path = (directory.path as NSString).abbreviatingWithTildeInPath
-        guard !directory.isStandard, !Preferences.directories.values.contains(directory.path) else {
-            alert("\(path) is already added", directory.isStandard ? "It is where \(service.cli) credentials are." : "")
-            return
-        }
-        Task {
-            guard await directory.hasLogin() else {
-                alert("No \(service.cli) login in \(path)", "Log in there with `\(kind.variable)=\(path) \(kind.login)`, then add it again.")
-                return
-            }
-            guard let id = service.add(directory.path) else { return }
-            Preferences.removedDirectories.removeAll { $0 == directory.path }
-            updateAccounts(new: [id])
+        desktop.addDirectory(url, to: service) { title, detail in
+            alert(title, detail)
         }
     }
 
-    /// Only stops reading it: the login stays the CLI's.
     func removeDirectory(id: String, path: String) {
-        Preferences.directories[id] = nil
-        // Back to the default, for whichever directory gets its number next.
-        LoginPreferences.setPassive(id, true)
-        Preferences.removedDirectories.append(path)
-        Preferences.menuBarLimits[id] = nil
-        // One that joined another account isn't fetched as its own.
-        if let account = accounts.first(where: { $0.id == id }) { engine.clear(account) }
-        updateAccounts()
+        desktop.removeDirectory(id: id, path: path)
     }
 
-    /// Drops an account that is gone, with its numbers and its menu bar choice.
-    private func forget(_ account: MacAccount) {
-        engine.clear(account)
-        Preferences.menuBarLimits[account.id] = nil
-        updateAccounts()
-    }
-
-    func cancelLogIn() {
-        signIn?.cancel()
-        signIn = nil
-        loggingIn = nil
-    }
-
-    /// Picks up CLI directories logged in to since, such as ~/.claude-work.
     func detectDirectories() {
-        guard !detectingDirectories else { return }
-        detectingDirectories = true
-        Task {
-            let added = await detectCLIDirectories()
-            if !added.isEmpty { updateAccounts(new: added) }
-            detectingDirectories = false
-        }
+        desktop.detectDirectories()
     }
 
-    /// Picks up logins that changed in place, as when `claude login` switches
-    /// accounts. The engine drops the numbers of the one before.
     func syncAccounts() {
-        if appAccounts() != accounts { updateAccounts() }
-    }
-
-    /// Fetches only what is new: the other accounts' numbers still stand.
-    /// `new` accounts drop whatever numbers a former one with the same id left.
-    private func updateAccounts(new: [String] = []) {
-        engine.providers = appAccounts()
-        for account in accounts where new.contains(account.id) { engine.clear(account) }
-        engine.refresh()
-        changed()
+        desktop.syncAccounts()
     }
 
     // MARK: General
@@ -228,14 +139,14 @@ final class SettingsModel: ObservableObject {
 
     func installCommandLineTool() {
         guard let commandLineTool else { return }
-        let path = (commandLineTool.link.path as NSString).abbreviatingWithTildeInPath
+        let path = Preferences.abbreviateHome(commandLineTool.link.path)
         let replacing = commandLineTool.state == .foreign
         if replacing {
             guard alert("Replace \(path)?", "It already exists and doesn't point at this copy of Headroom.", buttons: ["Replace", "Cancel"]) == .alertFirstButtonReturn else { return }
         }
         do {
             try commandLineTool.install(replacing: replacing)
-            let folder = (commandLineTool.link.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+            let folder = Preferences.abbreviateHome(commandLineTool.link.deletingLastPathComponent().path)
             alert("Installed the headroom command", "It is linked at \(path). If your shell can't find it, add \(folder) to your PATH.")
         } catch {
             alert("Couldn't install the command line tool", error.localizedDescription)
@@ -303,28 +214,21 @@ private struct GeneralSettings: View {
 /// A section for each account in the menu, then where the logins come from.
 private struct ServiceSettings: View {
     @ObservedObject var model: SettingsModel
-    let service: MacService
+    let service: DesktopService
 
     var body: some View {
         let logins = model.logins(service)
         // Explained once, on the first.
         let firstPassive = logins.first { !$0.directories.isEmpty }?.id
         ForEach(logins, id: \.id) { account in
-            let managed = account.provider is any AccountProvider
             Section {
                 LabeledContent {
-                    if managed {
+                    if account.isManaged {
                         Button("Log Out") { model.logOut(account) }
                     }
                 } label: {
-                    Text(account.email ?? account.name)
-                    if managed {
-                        Text("Managed login")
-                    } else if account.directories.isEmpty {
-                        Text(service.cli)
-                    } else {
-                        Text(account.directories.map { ($0 as NSString).abbreviatingWithTildeInPath }.joined(separator: ", "))
-                    }
+                    Text(account.displayTitle)
+                    Text(account.displaySubtitle(for: service))
                 }
                 MenuBarChoice(model: model, account: account)
                 if !account.directories.isEmpty {
@@ -358,11 +262,11 @@ private struct ServiceSettings: View {
             Section("Data Directories") {
                 // Off leaves the CLI's own login out and alone.
                 Toggle(isOn: model.usesCLICredentials(service)) {
-                    Text((kind.standard.path as NSString).abbreviatingWithTildeInPath)
+                    Text(Preferences.abbreviateHome(kind.standard.path))
                     Text("Default")
                 }
                 ForEach(service.addedDirectories, id: \.id) { directory in
-                    LabeledContent((directory.path as NSString).abbreviatingWithTildeInPath) {
+                    LabeledContent(Preferences.abbreviateHome(directory.path)) {
                         Button("Remove") { model.removeDirectory(id: directory.id, path: directory.path) }
                     }
                 }
@@ -380,7 +284,7 @@ private struct ServiceSettings: View {
 /// Which of the account's limits the menu bar shows, if any.
 private struct MenuBarChoice: View {
     @ObservedObject var model: SettingsModel
-    let account: MacAccount
+    let account: DesktopAccount
 
     var body: some View {
         let choices = model.menuBarChoices(account)
@@ -395,7 +299,7 @@ private struct MenuBarChoice: View {
 
 private struct PassiveMode: View {
     @ObservedObject var model: SettingsModel
-    let service: MacService
+    let service: DesktopService
     let id: String
     let explained: Bool
 

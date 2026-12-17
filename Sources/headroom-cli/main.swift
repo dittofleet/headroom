@@ -1,6 +1,9 @@
 import Foundation
 import HeadroomCore
 import HeadroomBorrow
+#if os(Windows)
+import HeadroomWin
+#endif
 
 // On a Mac, shipped inside Headroom.app and linked onto the PATH as
 // `headroom`. It only reads what the running app last saved: fetching from
@@ -10,6 +13,10 @@ import HeadroomBorrow
 // On Linux there is no app, so it fetches itself, on the app's schedule:
 // only when the saved numbers are due, and once for all the calls waiting.
 // It is also installed and updated on its own, like any dittofleet CLI.
+//
+// On Windows, if the Headroom tray app is running, this reads what the app
+// last saved without touching the quota. Otherwise it fetches on the app's
+// schedule under a lock, just like Linux.
 
 let providerIDs = allProviders.map(\.id).joined(separator: "|")
 
@@ -21,6 +28,19 @@ let usage = """
 
     Prints your usage limits for one provider.
     Fetches them when the saved ones are over 5 minutes old.
+
+      --json     machine-readable output, for agents and scripts
+      --version  print the version
+    """
+#elseif os(Windows)
+let usage = """
+    usage: headroom \(providerIDs) [--json]
+           headroom update
+
+    Prints your usage limits for one provider.
+    Reads what Headroom last saved while the app runs, or fetches under
+    the 5-minute schedule when the app is not running.
+    `update` installs the latest Headroom and restarts it onto it.
 
       --json     machine-readable output, for agents and scripts
       --version  print the version
@@ -74,6 +94,11 @@ case "postinstall":
 default:
     break
 }
+#elseif os(Windows)
+if arguments.first == "update" {
+    await WinAppUpdate.run()
+    exit(0)
+}
 #else
 if arguments.first == "update" {
     await AppUpdate.run()
@@ -93,6 +118,15 @@ guard let cacheFile = Engine.defaultCacheFile else { fail("no cache folder") }
 #if os(Linux)
 let lock = cacheFile.deletingLastPathComponent().appendingPathComponent("fetch.lock")
 await Engine(providers: [provider], cacheFile: cacheFile).refreshAndWait(lockedBy: lock)
+#elseif os(Windows)
+if !InstalledApp.isDesktopAppRunning() {
+    if LoginPreferences.usesCLICredentials(provider.id) {
+        let lock = cacheFile.deletingLastPathComponent().appendingPathComponent("fetch.lock")
+        await Engine(providers: [provider], cacheFile: cacheFile).refreshAndWait(lockedBy: lock)
+    }
+} else if !FileManager.default.fileExists(atPath: cacheFile.path) {
+    fail("no usage numbers yet. Headroom is still fetching.")
+}
 #else
 guard FileManager.default.fileExists(atPath: cacheFile.path) else {
     fail("no usage numbers yet. Open Headroom, which saves them for this command.")

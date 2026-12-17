@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 @testable import HeadroomAccounts
 @testable import HeadroomCore
@@ -88,3 +91,67 @@ private func jwt(_ claims: [String: Any]) -> String {
     #expect(tokens.isLive(at: Date(timeIntervalSince1970: 900)))
     #expect(!tokens.isLive(at: Date(timeIntervalSince1970: 950)))
 }
+
+#if os(Windows)
+@Test func windowsDPAPIAccountStoreRoundTrip() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("headroom-dpapi-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = AccountStore(accessGroup: nil, lockDirectory: dir)
+    let tokens = AccountTokens(
+        accessToken: "access-123",
+        refreshToken: "refresh-456",
+        expiresAt: Date(timeIntervalSince1970: 1_800_000_000),
+        scopes: ["user:profile"],
+        accountID: "acct-1",
+        plan: "Max",
+        email: "user@example.com"
+    )
+    #expect(!store.contains("claude-1"))
+    #expect(store.save(tokens, for: "claude-1"))
+    #expect(store.contains("claude-1"))
+    #expect(store.email("claude-1") == "user@example.com")
+    #expect(store.accounts().map(\.id) == ["claude-1"])
+    #expect(store.load("claude-1") == tokens)
+
+    var updated = tokens
+    updated.accessToken = "access-789"
+    #expect(store.replace(updated, for: "claude-1"))
+    #expect(store.load("claude-1")?.accessToken == "access-789")
+
+    #expect(store.remove("claude-1"))
+    #expect(!store.contains("claude-1"))
+    #expect(!store.replace(updated, for: "claude-1"))
+}
+
+@MainActor @Test func windowsRedirectListenerIsExclusiveAndServesRequests() async throws {
+    var seenTarget: String?
+    let first = RedirectListener { target in
+        seenTarget = target
+        return "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+    }
+    defer { first.cancel() }
+
+    let port: UInt16
+    switch await first.start(on: nil) {
+    case .success(let p): port = p
+    case .failure(let err):
+        Issue.record("Failed to start listener: \(err.message)")
+        return
+    }
+
+    // A second listener attempting to bind the same port must be rejected (SO_EXCLUSIVEADDRUSE).
+    let second = RedirectListener { _ in nil }
+    defer { second.cancel() }
+    if case .success = await second.start(on: port) {
+        Issue.record("Second listener unexpectedly bound the same port \(port)")
+    }
+
+    // Send a request with a large Cookie header to verify full header drain + clean response.
+    var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/callback?code=abc&state=xyz")!)
+    request.setValue(String(repeating: "k=v; ", count: 1200), forHTTPHeaderField: "Cookie")
+    let (data, response) = try await URLSession.shared.data(for: request)
+    #expect((response as? HTTPURLResponse)?.statusCode == 200)
+    #expect(String(decoding: data, as: UTF8.self) == "ok")
+    #expect(seenTarget == "/callback?code=abc&state=xyz")
+}
+#endif

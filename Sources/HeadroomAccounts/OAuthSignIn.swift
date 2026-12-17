@@ -1,7 +1,13 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#endif
 import Foundation
 import HeadroomCore
+#if canImport(Security)
 import Security
+#elseif os(Windows)
+import WinSDK
+#endif
 
 /// One sign-in attempt: the page to open, and the trade of the code the
 /// redirect brings back for tokens.
@@ -21,7 +27,7 @@ public struct OAuthSignIn: Sendable {
     var redirectURI: String { "http://localhost:\(port)\(client.callbackPath)" }
 
     public var authorizeURL: URL {
-        let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+        let challenge = Self.base64URL(Self.sha256(Data(verifier.utf8)))
         var components = URLComponents(url: client.authorizeURL, resolvingAgainstBaseURL: false)!
         let parameters = client.extraParameters + [
             ("response_type", "code"),
@@ -81,9 +87,36 @@ public struct OAuthSignIn: Sendable {
         }
     }
 
+    static func sha256(_ data: Data) -> Data {
+        #if canImport(CryptoKit)
+        return Data(SHA256.hash(data: data))
+        #elseif os(Windows)
+        var alg: BCRYPT_ALG_HANDLE?
+        let statusOpen = "SHA256".withCString(encodedAs: UTF16.self) {
+            BCryptOpenAlgorithmProvider(&alg, $0, nil, 0)
+        }
+        guard statusOpen == 0, let alg else { fatalError("BCryptOpenAlgorithmProvider(SHA256) failed") }
+        defer { BCryptCloseAlgorithmProvider(alg, 0) }
+        var digest = [UInt8](repeating: 0, count: 32)
+        let statusHash: NTSTATUS = data.withUnsafeBytes { input in
+            digest.withUnsafeMutableBytes { out in
+                let inPtr = input.baseAddress.map { UnsafeMutablePointer(mutating: $0.assumingMemoryBound(to: UInt8.self)) }
+                let outPtr = out.baseAddress!.assumingMemoryBound(to: UInt8.self)
+                return BCryptHash(alg, nil, 0, inPtr, ULONG(data.count), outPtr, ULONG(out.count))
+            }
+        }
+        guard statusHash == 0 else { fatalError("BCryptHash(SHA256) failed") }
+        return Data(digest)
+        #endif
+    }
+
     static func random(byteCount: Int) -> String {
         var bytes = [UInt8](repeating: 0, count: byteCount)
+        #if canImport(Security)
         _ = SecRandomCopyBytes(kSecRandomDefault, byteCount, &bytes)
+        #else
+        for i in bytes.indices { bytes[i] = .random(in: 0...255) }
+        #endif
         return base64URL(Data(bytes))
     }
 

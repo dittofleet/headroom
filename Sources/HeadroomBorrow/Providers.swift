@@ -46,7 +46,7 @@ extension CLIDirectory {
 /// Whose credentials each provider is fetched with, and how much Headroom
 /// may do with each of Claude Code's logins.
 public enum LoginPreferences {
-    private static let defaults = UserDefaults.standard
+    private static let store = PreferenceStore.shared
 
     public static func usesCLICredentials(_ id: String) -> Bool {
         !leavesCLICredentials.contains(id)
@@ -59,8 +59,8 @@ public enum LoginPreferences {
     /// The providers whose CLI credentials Headroom leaves alone. Under the
     /// key from when that meant using a login of its own instead.
     private static var leavesCLICredentials: Set<String> {
-        get { Set(defaults.stringArray(forKey: "ownLogins") ?? []) }
-        set { defaults.set(Array(newValue), forKey: "ownLogins") }
+        get { Set(store.stringArray(forKey: "ownLogins")) }
+        set { store.set(Array(newValue), forKey: "ownLogins") }
     }
 
     /// The CLI's login shown as account `id` is only read, never refreshed.
@@ -75,7 +75,7 @@ public enum LoginPreferences {
 
     /// The accounts whose CLI login Headroom refreshes.
     private static var refreshing: Set<String> {
-        get { Set(defaults.stringArray(forKey: "refreshesCLICredentials") ?? []) }
-        set { defaults.set(Array(newValue), forKey: "refreshesCLICredentials") }
+        get { Set(store.stringArray(forKey: "refreshesCLICredentials")) }
+        set { store.set(Array(newValue), forKey: "refreshesCLICredentials") }
     }
 }

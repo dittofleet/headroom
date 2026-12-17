@@ -16,8 +16,15 @@ public final class Engine {
     static let rolloverGrace: TimeInterval = 15
 
     /// Where the app keeps its state, and where the CLI reads it.
-    nonisolated public static let defaultCacheFile = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-        .appendingPathComponent("headroom/state.json")
+    nonisolated public static let defaultCacheFile: URL? = {
+        #if os(Windows)
+        if let localAppData = ProcessInfo.processInfo.environment["LOCALAPPDATA"], !localAppData.isEmpty {
+            return URL(fileURLWithPath: localAppData).appendingPathComponent("headroom/state.json")
+        }
+        #endif
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("headroom/state.json")
+    }()
 
     /// The saved state per provider id. Empty when there is none yet.
     nonisolated public static func savedStates(at cacheFile: URL) -> [String: ProviderState] {
@@ -181,7 +188,7 @@ public final class Engine {
         return now >= state.nextFetchAt
     }
 
-    func apply(_ result: Result<Snapshot, FetchFailure>, to provider: any Provider, now: Date = Date()) {
+    package func apply(_ result: Result<Snapshot, FetchFailure>, to provider: any Provider, now: Date = Date()) {
         inFlight[provider.id] = nil
         update(provider.id) { stored in
             var state = stored ?? ProviderState()
@@ -213,7 +220,6 @@ public final class Engine {
     private func save() {
         guard let cacheFile, let data = try? JSONEncoder().encode(states) else { return }
         // Every time: macOS may purge Caches while we run.
-        try? FileManager.default.createDirectory(at: cacheFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: cacheFile, options: .atomic)
+        try? AtomicFile.write(data, to: cacheFile)
     }
 }
