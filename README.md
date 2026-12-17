@@ -60,6 +60,19 @@ On Linux, the same command installs just the [`headroom`
 command](#on-linux) into `~/.local/bin`, the way every dittofleet CLI is
 installed.
 
+On Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/dittofleet/headroom/HEAD/install.ps1 | iex
+```
+
+This installs `Headroom.exe` and its bundled Swift runtime DLLs into
+`%LOCALAPPDATA%\Programs\Headroom`, adds a Start Menu shortcut and an
+Installed Apps uninstall entry, turns on **Start at login**, and starts
+Headroom in the system tray. To build from a checkout (needs Visual Studio
+C++ build tools and the Swift for Windows toolchain), run
+`scripts\build-windows.ps1` and install with `.\install.ps1 dist\Headroom`.
+
 ## Updates
 
 headroom keeps itself current. A few times a day it asks GitHub for the
@@ -70,21 +83,25 @@ takes over the next time the app starts. "Check for Updates" in the menu
 looks right away. From a shell, `headroom update` installs the latest
 release and restarts Headroom onto it.
 
-Because this app reads auth tokens, it will not install just anything the
-download URL returns. An update must be signed by the same Developer ID
-team as the copy already running, be notarized by Apple, carry headroom's
-bundle id, and be exactly the newer version that was asked for, so a
-tampered, downgraded, or swapped download is refused and the installed
-copy stays as it was.
+On macOS, because this app reads auth tokens, an update must be signed by the
+same Developer ID team as the copy already running, be notarized by Apple,
+carry headroom's bundle id, and be exactly the newer version that was asked
+for, so a tampered, downgraded, or swapped download is refused and the
+installed copy stays as it was. Windows builds are not code-signed yet and
+currently verify HTTPS delivery from GitHub Releases plus the expected release
+version.
 
-A copy built from a checkout has no signing team to hold an update to, so
-it does not update itself: pull and run `make install` again.
+A copy built from a checkout does not update itself: pull and rebuild with
+`make install` (macOS) or `scripts\build-windows.ps1` (Windows).
 
 To turn the background checks off (the menu item keeps working):
 
 ```sh
+# macOS
 defaults write io.github.dittofleet.headroom autoUpdate -bool false
 ```
+
+On Windows, set `"autoUpdate": false` in `%LOCALAPPDATA%\headroom\preferences.json`.
 
 ## For agents
 
@@ -100,9 +117,11 @@ headroom antigravity
 It asks for one provider at a time so an agent only sees the limits it runs
 under: the CLI's credentials.
 
-It only reads what the app last saved and never fetches, so any number of
-agents can call it without touching the endpoint's small quota. That also
-means the numbers are only fresh while Headroom is running.
+On macOS it only reads what the app last saved and never fetches, so any
+number of agents can call it without touching the endpoint's small quota (that
+also means the numbers are only fresh while Headroom is running). On Windows
+it reads what the app last saved while Headroom is running, and falls back to
+fetching on the 5-minute schedule under a lock when the tray app is closed.
 
 To get it, install it in Settings under "Command line tool". That links
 `headroom` into `~/.local/bin` to the binary inside the app, so it updates
@@ -275,10 +294,13 @@ then.
 | Path | What it is | Used by |
 | --- | --- | --- |
 | `Sources/HeadroomCore` | The providers' endpoints and responses, the engine that decides when to fetch and keeps the numbers, formatting, finding our own releases. No platform code. | everything |
-| `Sources/HeadroomBorrow` | Borrowing Claude Code's, the Codex CLI's, and the Antigravity CLI's sessions. Builds on Linux too. | Mac app, CLI |
-| `Sources/HeadroomMac` | Updating the app, the `headroom` link. | Mac app |
-| `Sources/HeadroomAccounts` | Sessions of our own: sign-in, keychain storage, renewal. | iPhone app, Mac app |
-| `Sources/Headroom` | The menu bar app. | |
+| `Sources/HeadroomBorrow` | Borrowing Claude Code's, the Codex CLI's, and the Antigravity CLI's sessions. Builds on Mac, Linux, and Windows. | Mac app, Windows app, CLI |
+| `Sources/HeadroomMac` | Updating the Mac app, the `headroom` link. | Mac app, Mac CLI |
+| `Sources/HeadroomWin` | Updating the Windows app, the `headroom` shims. | Windows app, Windows CLI |
+| `Sources/HeadroomAccounts` | Sessions of our own: sign-in, keychain/DPAPI storage, renewal. | iPhone app, Mac app, Windows app |
+| `Sources/HeadroomDesktop` | Shared desktop preferences, multi-account merging, provider marks, and status icon spec. | Mac app, Windows app |
+| `Sources/Headroom` | The macOS menu bar app. | |
+| `Sources/HeadroomWindows` | The Windows system tray app. | |
 | `Sources/headroom-cli` | The `headroom` command. | |
 | `iOS/` | The iPhone app and its widgets, an Xcode project on top of the package. | |
 | `skills/headroom` | The agent skill. | |

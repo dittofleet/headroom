@@ -1,5 +1,6 @@
 import AppKit
 import HeadroomCore
+import HeadroomDesktop
 import HeadroomMac
 
 extension Level {
@@ -16,61 +17,13 @@ extension Level {
 /// percentage of the limit chosen for it. Rows stack two to a column, which
 /// keeps it narrow enough for notched displays, and a third starts another.
 enum StatusIcon {
-    struct Row: Equatable {
-        /// The provider's, for reading the icon out.
-        var name: String
-        var glyph: String
-        /// The limit showing, and how much of it is used. nil when there is
-        /// no data at all.
-        var label: String?
-        var percent: Double?
-        /// A weekly limit in its own lane under the bar, when Stacked.
-        var weekly: Lane?
-        var stale: Bool
-    }
+    typealias Row = StatusIconSpec.Row
+    typealias Lane = StatusIconSpec.Lane
+    typealias Spec = StatusIconSpec
 
-    struct Lane: Equatable {
-        var label: String
-        var percent: Double
-        /// A model's own weekly, like Fable's, in place of the general one.
-        var dotted: Bool
-    }
-
-    /// Everything the icon is drawn from. Equal specs draw the same image.
-    struct Spec: Equatable {
-        var rows: [Row]
-        /// A dot: an update is installed and waiting for a restart.
-        var badge: Bool
-        /// The percentage after each bar.
-        var numbers: Bool
-        /// Counting down what is left, rather than up with what is used.
-        var remaining: Bool
-    }
-
-    /// A row per account Settings doesn't hide, but for those that have
-    /// never had numbers and failed to get any, such as one whose CLI isn't
-    /// signed in. Their reason is in the menu. With every one hidden, all
-    /// of them, rather than an icon that can't be found.
     @MainActor
     static func spec(engine: Engine, chrome: MenuChrome, now: Date) -> Spec {
-        let visible = engine.providers.filter { chrome.menuBarLimits[$0.id] != hiddenChoice }
-        let candidates = visible.isEmpty ? engine.providers : visible
-        let shown = candidates.filter { engine.state($0).snapshot != nil || engine.state($0).lastError == nil }
-        let rows = (shown.isEmpty ? candidates : shown).map { provider -> Row in
-            let snapshot = engine.state(provider).snapshot
-            let choice = chrome.menuBarLimits[provider.id]
-            let headline = snapshot?.headline(at: now, preferring: choice)
-            let stack = snapshot?.stacked(at: now, choosing: choice)
-            return Row(
-                name: provider.name,
-                glyph: provider.glyph,
-                label: headline?.label,
-                percent: headline?.percent(at: now),
-                weekly: stack.map { Lane(label: $0.bottom.label, percent: $0.bottom.percent(at: now), dotted: $0.replacesWeekly) },
-                stale: snapshot?.isStale(at: now) ?? true
-            )
-        }
-        return Spec(rows: rows, badge: chrome.updateReady, numbers: chrome.showNumbers, remaining: chrome.showRemaining)
+        StatusIconSpec.make(engine: engine, chrome: chrome, now: now)
     }
 
     static func image(_ spec: Spec) -> NSImage {
@@ -184,74 +137,11 @@ private func drawBar(_ track: NSRect, percent: Double?, remaining: Bool, trackCo
     }
 }
 
-enum Preferences {
-    /// The pace tick on each bar.
-    static var showPace: Bool {
-        get { flag("showPace") }
-        set { UserDefaults.standard.set(newValue, forKey: "showPace") }
-    }
-
-    /// The percentages in the menu bar icon.
-    static var showNumbers: Bool {
-        get { flag("showNumbers") }
-        set { UserDefaults.standard.set(newValue, forKey: "showNumbers") }
-    }
-
-    /// Counting down what is left. Off unless switched on.
-    static var showRemaining: Bool {
-        get { UserDefaults.standard.bool(forKey: "showRemaining") }
-        set { UserDefaults.standard.set(newValue, forKey: "showRemaining") }
-    }
-
-    /// The label of the limit each account shows in the menu bar icon, by
-    /// account id, `stackedChoice`, or `hiddenChoice`. An account without
-    /// one is Stacked.
-    static var menuBarLimits: [String: String] {
-        get { UserDefaults.standard.dictionary(forKey: "menuBarLimits") as? [String: String] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: "menuBarLimits") }
-    }
-
-    /// Other CLI directories, by the account id each is shown as. Under the
-    /// key from when they were only Claude Code's.
-    static var directories: [String: String] {
-        get { UserDefaults.standard.dictionary(forKey: "claudeDirectories") as? [String: String] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: "claudeDirectories") }
-    }
-
-    /// CLI directories removed in Settings, which finding them in
-    /// the home folder doesn't add back.
-    static var removedDirectories: [String] {
-        get { UserDefaults.standard.stringArray(forKey: "removedClaudeDirectories") ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: "removedClaudeDirectories") }
-    }
-
-    /// On unless switched off.
-    private static func flag(_ key: String) -> Bool {
-        UserDefaults.standard.object(forKey: key) as? Bool ?? true
-    }
-}
-
-/// The menu bar choice that leaves an account out of the icon. It stays in
-/// the menu.
-let hiddenChoice = "Hidden"
-
 /// One line of the menu. The app turns these into NSMenuItems and --render
 /// draws them, so the two can't drift apart.
 enum MenuEntry {
     case view(NSView)
     case action(title: String, selector: Selector, key: String = "")
-}
-
-/// The parts of the menu that don't come from the engine.
-struct MenuChrome {
-    var updateStatus: String?
-    var updateDetail: String?
-    var updateReady: Bool
-    var canUpdate: Bool
-    var showPace: Bool
-    var showNumbers: Bool
-    var showRemaining: Bool
-    var menuBarLimits: [String: String]
 }
 
 @MainActor
@@ -277,16 +167,20 @@ func menuEntries(engine: Engine, chrome: MenuChrome, now: Date) -> [MenuEntry] {
 /// heading, its limits, and the reason when the last refresh failed.
 @MainActor
 func menuViews(engine: Engine, now: Date, showPace: Bool, remaining: Bool) -> [[NSView]] {
-    engine.providers.map { provider -> [NSView] in
-        let state = engine.state(provider)
-        let fetching = engine.isFetching(provider)
-        let stale = state.snapshot?.isStale(at: now) ?? true
-        let detail: HeaderView.Detail = fetching ? .text("Updating…") : state.snapshot.map { .age(since: $0.fetchedAt) } ?? .text("No data")
-
-        let email = (provider as? MacAccount)?.email
-        var views: [NSView] = [HeaderView(name: provider.name, plan: state.snapshot?.plan, email: email.map { (provider.id, $0) }, usageURL: provider.usageURL, detail: detail, now: now, detailIsProblem: stale && !fetching)]
-        views += (state.snapshot?.limits ?? []).map { LimitRowView(limit: $0, now: now, stale: stale, showPace: showPace, remaining: remaining) }
-        if let notice = state.notice(at: now) {
+    MenuSection.build(engine: engine, now: now).map { section -> [NSView] in
+        var views: [NSView] = [
+            HeaderView(
+                name: section.name,
+                plan: section.plan,
+                email: section.email.map { (section.id, $0) },
+                usageURL: section.usageURL,
+                detail: section.freshness,
+                now: now,
+                detailIsProblem: section.detailIsProblem
+            )
+        ]
+        views += section.limits.map { LimitRowView(limit: $0, now: now, stale: section.stale, showPace: showPace, remaining: remaining) }
+        if let notice = section.notice {
             views.append(NoticeView(text: notice))
         }
         return views
@@ -380,10 +274,7 @@ final class AboutView: NSView {
 /// Provider heading inside the menu: name and plan on the left, freshness on
 /// the right.
 final class HeaderView: NSView, Ticking {
-    enum Detail {
-        case text(String)
-        case age(since: Date)
-    }
+    typealias Detail = MenuSection.Freshness
 
     /// The accounts whose email shows, until the menu closes.
     static var revealed: Set<String> = []
@@ -423,11 +314,7 @@ final class HeaderView: NSView, Ticking {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let text: String
-        switch detail {
-        case .text(let string): text = string
-        case .age(let date): text = Format.age(date, now: now)
-        }
+        let text = detail.formatted(at: now)
         let drawn = NSAttributedString(string: text, attributes: detailAttributes)
         let link = linkRect
         let detailWidth = drawn.size().width + (link.map { $0.width + 6 } ?? 0)

@@ -68,6 +68,9 @@ public struct Releases: Sendable {
     }
 
     private static func fetch(_ request: URLRequest, what: String) async throws -> Data {
+        if let url = request.url, url.isFileURL {
+            return try Data(contentsOf: url)
+        }
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw UpdateError("HTTP \(http.statusCode) \(what)")

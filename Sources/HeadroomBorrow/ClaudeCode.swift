@@ -312,8 +312,12 @@ actor TokenRenewer {
     private static func store(_ document: Data, to source: ClaudeProvider.Credentials.Source, in directory: ClaudeCodeDirectory) async -> Bool {
         switch source {
         case .file(let url):
+            #if os(Windows)
+            return (try? AtomicFile.write(document, to: url)) != nil
+            #else
             // Owner-only from the first byte, as Claude Code writes it.
             return FileManager.default.createFile(atPath: url.path, contents: document, attributes: [.posixPermissions: 0o600])
+            #endif
         case .keychain(let account):
             let (args, input) = keychainWrite(document, account: account, service: directory.keychainService)
             return await Subprocess.run("/usr/bin/security", args, input: input) != nil

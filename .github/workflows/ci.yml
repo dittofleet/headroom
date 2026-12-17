@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test and build
+        run: |
+          swift test
+          swift build
+
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.4.1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test and build
+        run: |
+          swift test
+          swift build --product headroom-cli
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Swift
+        shell: pwsh
+        run: |
+          $url = "https://download.swift.org/swift-6.4.3-release/windows10/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-windows10.exe"
+          $expected = "a4f1369833f77de28dbac998c8debe1c1d6044410dc6380238ae61a0d7ce5f77"
+          $installer = Join-Path $env:RUNNER_TEMP "swift-installer.exe"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $actual = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Checksum mismatch: got $actual, expected $expected" }
+          $proc = Start-Process -FilePath $installer -ArgumentList "/quiet" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Swift installer failed with exit code $($proc.ExitCode)" }
+      - name: Test and package
+        shell: pwsh
+        run: |
+          & .\scripts\build-windows.ps1

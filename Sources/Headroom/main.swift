@@ -1,5 +1,6 @@
 import AppKit
 import HeadroomCore
+import HeadroomDesktop
 import HeadroomMac
 
 let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
@@ -83,33 +84,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             iconSpec = spec
             statusItem.button?.image = StatusIcon.image(spec)
         }
-        statusItem.button?.setAccessibilityLabel(accessibilitySummary(spec))
+        statusItem.button?.setAccessibilityLabel(spec.accessibilitySummary())
         if menuIsOpen { buildMenu(now: now) }
     }
 
-    /// Reads out what the icon shows, a stacked weekly limit included.
-    private func accessibilitySummary(_ spec: StatusIcon.Spec) -> String {
-        func percent(_ used: Double) -> String {
-            Format.percent(used, remaining: spec.remaining) + (spec.remaining ? " left" : "")
-        }
-        return spec.rows.map { row in
-            let front = [row.name, row.label, row.percent.map(percent) ?? "unknown"].compactMap { $0 }.joined(separator: " ")
-            let weekly = row.weekly.map { "\($0.label) \(percent($0.percent))" }
-            return [front, weekly].compactMap { $0 }.joined(separator: ", ")
-        }.joined(separator: ". ")
-    }
-
     var chrome: MenuChrome {
-        MenuChrome(
-            updateStatus: updates.status,
-            updateDetail: updates.detail,
-            updateReady: updates.installed != nil,
-            canUpdate: updates.canUpdate,
-            showPace: Preferences.showPace,
-            showNumbers: Preferences.showNumbers,
-            showRemaining: Preferences.showRemaining,
-            menuBarLimits: Preferences.menuBarLimits
-        )
+        MenuChrome.current(updates: updates.controller)
     }
 
     private func buildMenu(now: Date) {
@@ -225,19 +205,7 @@ if arguments.contains("--print") {
     // Diagnostic: one fetch per provider, no cache, no UI.
     let done = DispatchSemaphore(value: 0)
     Task.detached {
-        for provider in appAccounts() {
-            switch await provider.fetch() {
-            case .success(let snapshot):
-                print("\(provider.name)\(snapshot.plan.map { " (\($0))" } ?? "")")
-                let now = Date()
-                for limit in snapshot.limits {
-                    let countdown = Format.countdown(limit.resetsAt, now: now).map { "  \($0)" } ?? ""
-                    print("  \(limit.label): \(Format.percent(limit.percent))  \(Format.reset(limit.resetsAt, now: now))\(countdown)")
-                }
-            case .failure(let failure):
-                print("\(provider.name): \(failure.message)")
-            }
-        }
+        await printAccountUsage()
         done.signal()
     }
     done.wait()

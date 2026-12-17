@@ -1,6 +1,10 @@
 import Foundation
 import HeadroomCore
+#if canImport(Security)
 import Security
+#elseif os(Windows)
+import WinSDK
+#endif
 
 // Sessions of our own, for where there is no CLI to borrow one from (the
 // phone), or the CLI's is better left alone (the Mac). Sign-in goes
@@ -58,6 +62,7 @@ public struct AccountStore: Sendable {
         self.lockDirectory = lockDirectory
     }
 
+    #if canImport(Security)
     /// Every item when `id` is nil.
     private func query(_ id: String?) -> [String: Any] {
         var query: [String: Any] = [
@@ -143,6 +148,90 @@ public struct AccountStore: Sendable {
     public func remove(_ id: String) -> Bool {
         [errSecSuccess, errSecItemNotFound].contains(SecItemDelete(query(id) as CFDictionary))
     }
+    #elseif os(Windows)
+    /// DPAPI-encrypted files under `%LOCALAPPDATA%\headroom\accounts\` (or a
+    /// custom directory beside `lockDirectory` in tests), encrypted to the
+    /// current Windows user account.
+    private var accountsDirectory: URL {
+        let base = lockDirectory ?? Engine.defaultCacheFile?.deletingLastPathComponent()
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("headroom")
+        return base.appendingPathComponent("accounts")
+    }
+
+    private func tokenFile(_ id: String) -> URL {
+        accountsDirectory.appendingPathComponent("\(safeName(id)).dpapi")
+    }
+
+    private func safeName(_ id: String) -> String {
+        String(id.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
+    }
+
+    public func load(_ id: String) -> AccountTokens? {
+        guard let protected = try? Data(contentsOf: tokenFile(id)),
+              let plain = Self.dpapiUnprotect(protected)
+        else { return nil }
+        return try? JSONDecoder().decode(AccountTokens.self, from: plain)
+    }
+
+    public func contains(_ id: String) -> Bool {
+        FileManager.default.fileExists(atPath: tokenFile(id).path)
+    }
+
+    public func accounts() -> [(id: String, email: String?)] {
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: accountsDirectory.path) else { return [] }
+        return entries
+            .filter { $0.hasSuffix(".dpapi") }
+            .map { String($0.dropLast(".dpapi".count)) }
+            .sorted()
+            .map { ($0, email($0)) }
+    }
+
+    public func email(_ id: String) -> String? {
+        load(id)?.email
+    }
+
+    @discardableResult
+    public func save(_ tokens: AccountTokens, for id: String) -> Bool {
+        guard let plain = try? JSONEncoder().encode(tokens),
+              let protected = Self.dpapiProtect(plain)
+        else { return false }
+        return (try? AtomicFile.write(protected, to: tokenFile(id))) != nil
+    }
+
+    func replace(_ tokens: AccountTokens, for id: String) -> Bool {
+        guard contains(id) else { return false }
+        return save(tokens, for: id)
+    }
+
+    @discardableResult
+    public func remove(_ id: String) -> Bool {
+        let token = tokenFile(id)
+        guard FileManager.default.fileExists(atPath: token.path) else { return true }
+        return (try? FileManager.default.removeItem(at: token)) != nil
+    }
+
+    private static func dpapiProtect(_ data: Data) -> Data? {
+        data.withUnsafeBytes { raw in
+            var input = DATA_BLOB(cbData: DWORD(raw.count), pbData: UnsafeMutablePointer(mutating: raw.baseAddress?.assumingMemoryBound(to: BYTE.self)))
+            var output = DATA_BLOB()
+            guard CryptProtectData(&input, nil, nil, nil, nil, DWORD(CRYPTPROTECT_UI_FORBIDDEN), &output) else { return nil }
+            defer { if let ptr = output.pbData { LocalFree(ptr) } }
+            guard let ptr = output.pbData else { return nil }
+            return Data(bytes: ptr, count: Int(output.cbData))
+        }
+    }
+
+    private static func dpapiUnprotect(_ data: Data) -> Data? {
+        data.withUnsafeBytes { raw in
+            var input = DATA_BLOB(cbData: DWORD(raw.count), pbData: UnsafeMutablePointer(mutating: raw.baseAddress?.assumingMemoryBound(to: BYTE.self)))
+            var output = DATA_BLOB()
+            guard CryptUnprotectData(&input, nil, nil, nil, nil, DWORD(CRYPTPROTECT_UI_FORBIDDEN), &output) else { return nil }
+            defer { if let ptr = output.pbData { LocalFree(ptr) } }
+            guard let ptr = output.pbData else { return nil }
+            return Data(bytes: ptr, count: Int(output.cbData))
+        }
+    }
+    #endif
 
     /// Runs `body` holding this account's renewal lock, across processes.
     /// Waits for one another process holds, up to when it counts as stale.
