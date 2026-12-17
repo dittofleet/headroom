@@ -215,6 +215,10 @@ final class SettingsWindow: Win32Window {
         case .uninstallCLITool:
             uninstallCommandLineTool()
 
+        case .toggleEnabled(let serviceID):
+            guard let service = appServices.first(where: { $0.id == serviceID }) else { return }
+            desktop.setEnabled(!service.isEnabled, for: service)
+
         case .toggleUsesCLI(let serviceID):
             guard let service = appServices.first(where: { $0.id == serviceID }) else { return }
             desktop.setUsesCLICredentials(!service.usesCLICredentials, for: service)

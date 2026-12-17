@@ -120,7 +120,7 @@ let lock = cacheFile.deletingLastPathComponent().appendingPathComponent("fetch.l
 await Engine(providers: [provider], cacheFile: cacheFile).refreshAndWait(lockedBy: lock)
 #elseif os(Windows)
 if !InstalledApp.isDesktopAppRunning() {
-    if LoginPreferences.usesCLICredentials(provider.id) {
+    if LoginPreferences.isEnabled(provider.id), LoginPreferences.usesCLICredentials(provider.id) {
         let lock = cacheFile.deletingLastPathComponent().appendingPathComponent("fetch.lock")
         await Engine(providers: [provider], cacheFile: cacheFile).refreshAndWait(lockedBy: lock)
     }

@@ -30,7 +30,7 @@ public func appAccounts() -> [DesktopAccount] {
 @MainActor
 public func detectCLIDirectories() async -> [String] {
     var added: [String] = []
-    for service in appServices {
+    for service in appServices where service.isEnabled {
         guard let kind = service.directories else { continue }
         for directory in kind.inHome() where !Preferences.removedDirectories.contains(directory.path) {
             if !Preferences.directories.values.contains(directory.path), await directory.hasLogin(), let id = service.add(directory.path) {
@@ -58,6 +58,8 @@ public struct DesktopService: Sendable {
 
     public var id: String { borrowed.id }
     public var name: String { borrowed.name }
+
+    public var isEnabled: Bool { LoginPreferences.isEnabled(id) }
 
     public var usesCLICredentials: Bool {
         login == nil || LoginPreferences.usesCLICredentials(id)
@@ -97,6 +99,7 @@ public struct DesktopService: Sendable {
     /// there is more than one. Directories logged in to an account already
     /// shown only join its list: they would fetch the same numbers again.
     public func accounts(stored: [(id: String, email: String?)]) -> [DesktopAccount] {
+        guard isEnabled else { return [] }
         typealias Entry = (provider: any Provider, email: String?, account: String?, directories: [String])
         var all: [Entry] = []
         if usesCLICredentials {

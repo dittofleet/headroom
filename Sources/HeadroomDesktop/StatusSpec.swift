@@ -85,6 +85,7 @@ public struct StatusIconSpec: Equatable, Sendable {
         func percent(_ used: Double) -> String {
             Format.percent(used, remaining: remaining) + (remaining ? " left" : "")
         }
+        if rows.isEmpty { return "Headroom" }
         return rows.map { row in
             let front = [row.name, row.label, row.percent.map(percent) ?? "unknown"].compactMap { $0 }.joined(separator: " ")
             let weekly = row.weekly.map { "\($0.label) \(percent($0.percent))" }
