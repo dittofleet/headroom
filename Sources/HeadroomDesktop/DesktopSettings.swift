@@ -74,6 +74,15 @@ public final class DesktopSettings {
 
     // MARK: Credentials & directories
 
+    /// A disabled provider is neither shown nor fetched. Its logins and
+    /// directories are kept for when it is enabled again.
+    public func setEnabled(_ enabled: Bool, for service: DesktopService) {
+        if loggingIn == service.id { cancelLogIn() }
+        for account in logins(for: service) { engine.clear(account) }
+        LoginPreferences.setEnabled(service.id, enabled)
+        updateAccounts()
+    }
+
     public func setUsesCLICredentials(_ uses: Bool, for service: DesktopService) {
         // Its numbers go with it, so `headroom` doesn't keep printing them.
         if !uses, let account = accounts.first(where: { $0.id == service.id }) {

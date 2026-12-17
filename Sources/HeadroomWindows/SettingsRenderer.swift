@@ -29,6 +29,7 @@ enum SettingsRenderer {
         case toggleStartAtLogin
         case installCLITool
         case uninstallCLITool
+        case toggleEnabled(String)
         case toggleUsesCLI(String)
         case togglePassive(String)
         case openTrayPicker(accountID: String, options: [String], current: String)
@@ -176,6 +177,11 @@ enum SettingsRenderer {
             let serviceIndex = state.selectedTab - 1
             if serviceIndex >= 0, serviceIndex < appServices.count {
                 let service = appServices[serviceIndex]
+                rawSections.append((nil, [measureRow(
+                    title: "Enabled",
+                    subtitle: nil,
+                    accessory: .toggle(isOn: service.isEnabled, action: .toggleEnabled(service.id))
+                )]))
                 let accounts = settings.logins(for: service)
                 let firstPassiveID = accounts.first { !$0.directories.isEmpty }?.id
 
@@ -217,7 +223,7 @@ enum SettingsRenderer {
                     rawSections.append((nil, rows))
                 }
 
-                if service.login != nil {
+                if service.isEnabled, service.login != nil {
                     let loginRow: CardRow
                     if state.loggingInServiceID == service.id {
                         loginRow = measureRow(
@@ -235,7 +241,7 @@ enum SettingsRenderer {
                     rawSections.append((nil, [loginRow]))
                 }
 
-                if let kind = service.directories {
+                if service.isEnabled, let kind = service.directories {
                     var dirRows: [CardRow] = []
                     dirRows.append(measureRow(
                         title: Preferences.abbreviateHome(kind.standard.path),

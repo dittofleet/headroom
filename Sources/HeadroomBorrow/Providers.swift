@@ -43,10 +43,24 @@ extension CLIDirectory {
     }
 }
 
-/// Whose credentials each provider is fetched with, and how much Headroom
+/// Which providers are fetched, with whose credentials, and how much Headroom
 /// may do with each of Claude Code's logins.
 public enum LoginPreferences {
     private static let store = PreferenceStore.shared
+
+    public static func isEnabled(_ id: String) -> Bool {
+        !disabled.contains(id)
+    }
+
+    public static func setEnabled(_ id: String, _ enabled: Bool) {
+        if enabled { disabled.remove(id) } else { disabled.insert(id) }
+    }
+
+    /// The providers left out altogether, whatever logins they have.
+    private static var disabled: Set<String> {
+        get { Set(store.stringArray(forKey: "disabledProviders")) }
+        set { store.set(Array(newValue), forKey: "disabledProviders") }
+    }
 
     public static func usesCLICredentials(_ id: String) -> Bool {
         !leavesCLICredentials.contains(id)

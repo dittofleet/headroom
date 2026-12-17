@@ -203,6 +203,9 @@ numbers come back the next time you use Codex.
 The keychain is read and written through `/usr/bin/security`, which Claude
 Code's keychain item already trusts, so there is no password prompt.
 
+Turn off a provider you don't use at the top of its tab in Settings, and
+headroom neither shows nor fetches it.
+
 To leave a CLI's credentials alone, or to see more than one account, click
 Log In beside "Add a managed login" in that provider's tab in Settings. Your browser opens to log headroom
 in on its own, like the iPhone app, as whoever the browser is logged in

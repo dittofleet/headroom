@@ -59,6 +59,14 @@ final class SettingsModel: ObservableObject {
 
     // MARK: Credentials
 
+    func isEnabled(_ service: DesktopService) -> Binding<Bool> {
+        Binding {
+            service.isEnabled
+        } set: { enabled in
+            self.desktop.setEnabled(enabled, for: service)
+        }
+    }
+
     func usesCLICredentials(_ service: DesktopService) -> Binding<Bool> {
         Binding {
             service.usesCLICredentials
@@ -211,12 +219,20 @@ private struct GeneralSettings: View {
     }
 }
 
-/// A section for each account in the menu, then where the logins come from.
+/// Whether the provider is enabled, and if so a section for each account in the
+/// menu, then where the logins come from.
 private struct ServiceSettings: View {
     @ObservedObject var model: SettingsModel
     let service: DesktopService
 
     var body: some View {
+        Section {
+            Toggle("Enabled", isOn: model.isEnabled(service))
+        }
+        if service.isEnabled { details }
+    }
+
+    @ViewBuilder private var details: some View {
         let logins = model.logins(service)
         // Explained once, on the first.
         let firstPassive = logins.first { !$0.directories.isEmpty }?.id

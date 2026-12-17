@@ -28,6 +28,10 @@ enum StatusIcon {
 
     static func image(_ spec: Spec) -> NSImage {
         let rows = spec.rows
+        // Every provider is disabled, but the menu still has to be reachable.
+        if rows.isEmpty, let symbol = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: "Headroom") {
+            return symbol
+        }
         let rowHeight: CGFloat = rows.count > 1 ? 10 : 14
         let fontSize: CGFloat = rows.count > 1 ? 9 : 11
         let font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .semibold)
