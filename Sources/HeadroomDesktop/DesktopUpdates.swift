@@ -15,7 +15,7 @@ public protocol AppUpdater: Sendable {
 public final class DesktopUpdateController {
     public static let checkInterval: TimeInterval = 6 * 3600
     public static let lastCheckKey = "lastUpdateCheck"
-    public static let enabledKey = "autoUpdate"
+    private static let automaticKey = "autoUpdate"
 
     private let current: Version?
     private let updater: (any AppUpdater)?
@@ -43,9 +43,15 @@ public final class DesktopUpdateController {
 
     public var canUpdate: Bool { updater != nil }
 
+    /// Whether `tick` checks on its own. `check` works either way.
+    public var automatic: Bool {
+        get { store.bool(forKey: Self.automaticKey, default: true) }
+        set { store.set(newValue, forKey: Self.automaticKey); onChange?() }
+    }
+
     /// Called every minute, and checks once per `checkInterval`.
     public func tick(now: Date = Date()) {
-        guard installed == nil, store.bool(forKey: Self.enabledKey, default: true) else { return }
+        guard installed == nil, automatic else { return }
         let last = store.double(forKey: Self.lastCheckKey).map(Date.init(timeIntervalSince1970:)) ?? .distantPast
         // A clock set backwards must not postpone the next check forever.
         if now.timeIntervalSince(last) >= Self.checkInterval || last > now {

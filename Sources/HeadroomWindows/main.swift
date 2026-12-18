@@ -113,6 +113,7 @@ MainActor.assumeIsolated {
             updateStatus: arguments.contains("--update-ready") ? "v0.0.2 is ready" : nil,
             updateReady: arguments.contains("--update-ready"),
             canUpdate: demo,
+            updatesAutomatically: true,
             loggingInServiceID: nil
         )
         let ok = SettingsRenderer.renderPNG(engine: engine, state: state, to: path, dark: dark, now: now)

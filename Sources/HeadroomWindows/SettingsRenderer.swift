@@ -30,6 +30,7 @@ enum SettingsRenderer {
         case installCLITool
         case uninstallCLITool
         case checkUpdates
+        case toggleAutomaticUpdates
         case restartToUpdate
         case toggleEnabled(String)
         case toggleUsesCLI(String)
@@ -97,6 +98,7 @@ enum SettingsRenderer {
         var updateStatus: String?
         var updateReady: Bool
         var canUpdate: Bool
+        var updatesAutomatically: Bool
         var loggingInServiceID: String?
     }
 
@@ -185,11 +187,19 @@ enum SettingsRenderer {
             } else {
                 .none
             }
-            rawSections.append((nil, [measureRow(
+            var updateRows = [measureRow(
                 title: "Headroom \(windowsAppVersion)",
                 subtitle: state.updateStatus,
                 accessory: updateAccessory
-            )]))
+            )]
+            if state.canUpdate {
+                updateRows.append(measureRow(
+                    title: "Update automatically",
+                    subtitle: nil,
+                    accessory: .toggle(isOn: state.updatesAutomatically, action: .toggleAutomaticUpdates)
+                ))
+            }
+            rawSections.append((nil, updateRows))
         } else {
             let serviceIndex = state.selectedTab - 1
             if serviceIndex >= 0, serviceIndex < appServices.count {

@@ -87,7 +87,6 @@ enum FlyoutRenderer {
         }
 
         rows.append(.action(title: "Settings…", id: .settings))
-        rows.append(.separator)
         if chrome.updateReady {
             rows.append(.action(title: "Restart to Update", id: .restartToUpdate))
         }
