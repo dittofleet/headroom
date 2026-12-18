@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // countdowns and rolled-over windows honest in between.
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.restartIfIdle()
                 self?.settings.syncAccounts()
                 self?.settings.detectDirectories()
                 self?.engine.refresh()
@@ -164,6 +165,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.objectWillChange.send()
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Onto an installed update, unless it would interrupt something.
+    private func restartIfIdle() {
+        guard updates.controller.restartsItself, !menuIsOpen, settingsWindow?.isVisible != true, !settings.desktop.isBusy else { return }
+        updates.restart()
     }
 
     @objc func restartToUpdate() {

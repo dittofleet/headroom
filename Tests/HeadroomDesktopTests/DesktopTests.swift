@@ -53,6 +53,9 @@ private actor FakeUpdater: AppUpdater {
     await controller.check(now: now)?.value
     #expect(controller.installed == Version("v1.2.0"))
     #expect(controller.status == "v1.2.0 is ready")
+    #expect(controller.restartsItself)
+    controller.automatic = false
+    #expect(!controller.restartsItself)
     #expect(await updater.installedVersions == [try #require(Version("v1.2.0"))])
     #expect(changes >= 2)
 

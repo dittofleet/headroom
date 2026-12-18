@@ -38,10 +38,10 @@ final class UpdateController {
     /// Start the copy now on disk in place of this one.
     func restart() {
         // Reopen once this copy is gone, since a second instance refuses to
-        // run beside the first.
+        // run beside the first. In the background, so it doesn't take focus.
         let waiter = Process()
         waiter.executableURL = URL(fileURLWithPath: "/bin/sh")
-        waiter.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"", "sh", "\(getpid())", controller.targetURL.path]
+        waiter.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open -g \"$2\"", "sh", "\(getpid())", controller.targetURL.path]
         guard (try? waiter.run()) != nil else { return }
         NSApp.terminate(nil)
     }

@@ -183,6 +183,12 @@ final class AppController: Win32Window {
         }
     }
 
+    /// Onto an installed update, unless it would interrupt something.
+    private func restartIfIdle() {
+        guard updates.controller.restartsItself, !flyout.showing, !settings.isVisible, !settings.desktop.isBusy else { return }
+        updates.restart()
+    }
+
     private var lastContextMenuPoint = POINT()
 
     private func showContextMenu(at pt: POINT) {
@@ -261,6 +267,7 @@ final class AppController: Win32Window {
 
         case UINT(WM_TIMER):
             if wParam == Self.refreshTimerID {
+                restartIfIdle()
                 settings.desktop.syncAccounts()
                 settings.desktop.detectDirectories()
                 engine.refresh()
