@@ -13,6 +13,7 @@ final class SettingsWindow: Win32Window {
     private static var registered = false
 
     let desktop: DesktopSettings
+    private let updates: UpdateController
     private let commandLineTool: CLILink?
     private let onChange: () -> Void
     private var hwnd: HWND?
@@ -29,8 +30,9 @@ final class SettingsWindow: Win32Window {
     private var activePickerOptions: [String] = []
     private static let pickerCommandBase: UINT_PTR = 5000
 
-    init(engine: Engine, commandLineTool: CLILink?, onChange: @escaping () -> Void) {
+    init(engine: Engine, updates: UpdateController, commandLineTool: CLILink?, onChange: @escaping () -> Void) {
         self.desktop = DesktopSettings(engine: engine)
+        self.updates = updates
         self.commandLineTool = commandLineTool
         self.onChange = onChange
         super.init()
@@ -52,6 +54,9 @@ final class SettingsWindow: Win32Window {
             showRemaining: desktop.showRemaining,
             startAtLogin: LoginItem.isEnabled,
             cliToolState: commandLineTool?.state,
+            updateStatus: updates.controller.status,
+            updateReady: updates.controller.installed != nil,
+            canUpdate: updates.controller.canUpdate,
             loggingInServiceID: desktop.loggingIn
         )
     }
@@ -214,6 +219,12 @@ final class SettingsWindow: Win32Window {
 
         case .uninstallCLITool:
             uninstallCommandLineTool()
+
+        case .checkUpdates:
+            updates.check()
+
+        case .restartToUpdate:
+            updates.restart()
 
         case .toggleEnabled(let serviceID):
             guard let service = appServices.first(where: { $0.id == serviceID }) else { return }

@@ -8,7 +8,7 @@ enum Render {
     static func png(engine: Engine, to url: URL, dark: Bool, updateReady: Bool = false, now: Date = Date()) throws {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
         var chrome = AppDelegate(engine: engine).chrome
-        if updateReady { (chrome.updateReady, chrome.updateStatus) = (true, "v0.0.2 is ready") }
+        chrome.updateReady = updateReady
         let entries = menuEntries(engine: engine, chrome: chrome, now: now)
         let icon = StatusIcon.image(StatusIcon.spec(engine: engine, chrome: chrome, now: now))
         func height(_ entry: MenuEntry) -> CGFloat {

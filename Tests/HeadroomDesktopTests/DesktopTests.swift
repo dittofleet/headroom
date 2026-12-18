@@ -53,7 +53,6 @@ private actor FakeUpdater: AppUpdater {
     await controller.check(now: now)?.value
     #expect(controller.installed == Version("v1.2.0"))
     #expect(controller.status == "v1.2.0 is ready")
-    #expect(controller.detail == nil)
     #expect(await updater.installedVersions == [try #require(Version("v1.2.0"))])
     #expect(changes >= 2)
 
@@ -94,7 +93,7 @@ private actor FakeUpdater: AppUpdater {
     try await Task.sleep(nanoseconds: 20_000_000)
     #expect(await upToDateUpdater.latestCalls == 2)
 
-    // Failures surface a short status and detailed reason.
+    // Failures surface the reason.
     let failing = DesktopUpdateController(
         currentVersion: "1.0.0",
         updater: FakeUpdater(latest: .failure(UpdateError("network down"))),
@@ -102,8 +101,7 @@ private actor FakeUpdater: AppUpdater {
         store: PreferenceStore.ephemeral()
     )
     await failing.check(now: now)?.value
-    #expect(failing.status == "Update failed")
-    #expect(failing.detail == "network down")
+    #expect(failing.status == "Update failed: network down")
 }
 
 @MainActor @Test func menuSectionsAndStatusIconSpecSharePresentation() {

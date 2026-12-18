@@ -79,8 +79,8 @@ headroom keeps itself current. A few times a day it asks GitHub for the
 latest release, and when there is a newer one it downloads and installs it
 in the background. It never restarts on its own: a dot appears on the icon
 and the menu offers "Restart to Update", and the new version also simply
-takes over the next time the app starts. "Check for Updates" in the menu
-looks right away. From a shell, `headroom update` installs the latest
+takes over the next time the app starts. "Check for Updates" in
+Settings looks right away. From a shell, `headroom update` installs the latest
 release and restarts Headroom onto it.
 
 On macOS, because this app reads auth tokens, an update must be signed by the
@@ -94,7 +94,7 @@ version.
 A copy built from a checkout does not update itself: pull and rebuild with
 `make install` (macOS) or `scripts\build-windows.ps1` (Windows).
 
-To turn the background checks off (the menu item keeps working):
+To turn the background checks off (the button in Settings keeps working):
 
 ```sh
 # macOS

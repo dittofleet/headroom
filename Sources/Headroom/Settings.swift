@@ -9,12 +9,14 @@ import SwiftUI
 @MainActor
 final class SettingsModel: ObservableObject {
     let desktop: DesktopSettings
+    let updates: UpdateController
     /// Nil when this build has no CLI next to it to link.
     let commandLineTool: CLILink?
     private let onChange: () -> Void
 
-    init(engine: Engine, commandLineTool: CLILink?, onChange: @escaping () -> Void) {
+    init(engine: Engine, updates: UpdateController, commandLineTool: CLILink?, onChange: @escaping () -> Void) {
         self.desktop = DesktopSettings(engine: engine)
+        self.updates = updates
         self.commandLineTool = commandLineTool
         self.onChange = onChange
         self.desktop.onChange = { [weak self] in self?.changed() }
@@ -214,6 +216,18 @@ private struct GeneralSettings: View {
             } label: {
                 Text("Command line tool")
                 Text("`headroom` prints the numbers for agents and scripts")
+            }
+        }
+        Section {
+            LabeledContent {
+                if model.updates.controller.installed != nil {
+                    Button("Restart to Update") { model.updates.restart() }
+                } else if model.updates.controller.canUpdate {
+                    Button("Check for Updates") { model.updates.check() }
+                }
+            } label: {
+                Text("Headroom \(appVersion)")
+                if let status = model.updates.controller.status { Text(status) }
             }
         }
     }

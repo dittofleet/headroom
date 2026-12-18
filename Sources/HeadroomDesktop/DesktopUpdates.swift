@@ -25,10 +25,8 @@ public final class DesktopUpdateController {
 
     /// Installed on disk and waiting for a restart.
     public private(set) var installed: Version?
-    /// Short status shown next to the app version in the menu / flyout.
+    /// Shown under the app version in Settings.
     public private(set) var status: String?
-    /// Full reason behind a failed update, for tooltips.
-    public private(set) var detail: String?
     public var onChange: (() -> Void)?
 
     public init(
@@ -75,15 +73,14 @@ public final class DesktopUpdateController {
                     set(status: "Up to date")
                 }
             } catch {
-                set(status: "Update failed", detail: error.localizedDescription)
+                set(status: "Update failed: \(error.localizedDescription)")
             }
             busy = false
         }
     }
 
-    private func set(status: String, detail: String? = nil) {
+    private func set(status: String) {
         self.status = status
-        self.detail = detail
         onChange?()
     }
 }

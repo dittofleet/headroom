@@ -31,14 +31,12 @@ final class FlyoutWindow: Win32Window {
 
     private weak var engine: Engine?
     private var chromeProvider: (() -> MenuChrome)?
-    private var appVersion: String = "dev"
 
     /// Prevents immediately reopening when clicking the tray icon while closing.
     private(set) var lastHiddenAt: Date = .distantPast
 
-    func configure(engine: Engine, appVersion: String, chrome: @escaping () -> MenuChrome) {
+    func configure(engine: Engine, chrome: @escaping () -> MenuChrome) {
         self.engine = engine
-        self.appVersion = appVersion
         self.chromeProvider = chrome
     }
 
@@ -136,7 +134,6 @@ final class FlyoutWindow: Win32Window {
         let built = FlyoutRenderer.buildLayout(
             engine: engine,
             chrome: chromeProvider(),
-            appVersion: appVersion,
             now: Date(),
             measureCanvas: measure
         )
