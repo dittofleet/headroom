@@ -147,6 +147,11 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    var updatesAutomatically: Bool {
+        get { updates.controller.automatic }
+        set { updates.controller.automatic = newValue }
+    }
+
     func installCommandLineTool() {
         guard let commandLineTool else { return }
         let path = Preferences.abbreviateHome(commandLineTool.link.path)
@@ -228,6 +233,9 @@ private struct GeneralSettings: View {
             } label: {
                 Text("Headroom \(appVersion)")
                 if let status = model.updates.controller.status { Text(status) }
+            }
+            if model.updates.controller.canUpdate {
+                Toggle("Update automatically", isOn: $model.updatesAutomatically)
             }
         }
     }

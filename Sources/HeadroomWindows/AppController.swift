@@ -199,7 +199,6 @@ final class AppController: Win32Window {
         addItem(Self.cmdRefresh, "Refresh Now")
         AppendMenuW(menu, UINT(MF_SEPARATOR), 0, nil)
         addItem(Self.cmdSettings, "Settings…")
-        AppendMenuW(menu, UINT(MF_SEPARATOR), 0, nil)
         addItem(Self.cmdQuit, "Quit Headroom")
 
         SetForegroundWindow(hwnd)

@@ -87,8 +87,8 @@ private actor FakeUpdater: AppUpdater {
     try await Task.sleep(nanoseconds: 50_000_000)
     #expect(await upToDateUpdater.latestCalls == 2)
 
-    // Disabled autoUpdate skips tick.
-    store.set(false, forKey: DesktopUpdateController.enabledKey)
+    // Not automatic, so tick skips.
+    controller.automatic = false
     controller.tick(now: now.addingTimeInterval(DesktopUpdateController.checkInterval * 2))
     try await Task.sleep(nanoseconds: 20_000_000)
     #expect(await upToDateUpdater.latestCalls == 2)

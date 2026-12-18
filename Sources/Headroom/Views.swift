@@ -156,7 +156,6 @@ func menuEntries(engine: Engine, chrome: MenuChrome, now: Date) -> [MenuEntry] {
         entries.append(.view(SeparatorView()))
     }
     entries.append(.action(title: "Settings…", selector: #selector(AppDelegate.openSettings), key: ","))
-    entries.append(.view(SeparatorView()))
     if chrome.updateReady {
         entries.append(.action(title: "Restart to Update", selector: #selector(AppDelegate.restartToUpdate)))
     }

@@ -94,14 +94,8 @@ version.
 A copy built from a checkout does not update itself: pull and rebuild with
 `make install` (macOS) or `scripts\build-windows.ps1` (Windows).
 
-To turn the background checks off (the button in Settings keeps working):
-
-```sh
-# macOS
-defaults write io.github.dittofleet.headroom autoUpdate -bool false
-```
-
-On Windows, set `"autoUpdate": false` in `%LOCALAPPDATA%\headroom\preferences.json`.
+Turn off "Update automatically" in Settings to stop the background checks.
+"Check for Updates" keeps working.
 
 ## For agents
 

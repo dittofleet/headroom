@@ -57,6 +57,7 @@ final class SettingsWindow: Win32Window {
             updateStatus: updates.controller.status,
             updateReady: updates.controller.installed != nil,
             canUpdate: updates.controller.canUpdate,
+            updatesAutomatically: updates.controller.automatic,
             loggingInServiceID: desktop.loggingIn
         )
     }
@@ -222,6 +223,9 @@ final class SettingsWindow: Win32Window {
 
         case .checkUpdates:
             updates.check()
+
+        case .toggleAutomaticUpdates:
+            updates.controller.automatic.toggle()
 
         case .restartToUpdate:
             updates.restart()
