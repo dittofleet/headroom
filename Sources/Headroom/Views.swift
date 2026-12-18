@@ -157,11 +157,8 @@ func menuEntries(engine: Engine, chrome: MenuChrome, now: Date) -> [MenuEntry] {
     }
     entries.append(.action(title: "Settings…", selector: #selector(AppDelegate.openSettings), key: ","))
     entries.append(.view(SeparatorView()))
-    entries.append(.view(AboutView(status: chrome.updateStatus, detail: chrome.updateDetail)))
     if chrome.updateReady {
         entries.append(.action(title: "Restart to Update", selector: #selector(AppDelegate.restartToUpdate)))
-    } else if chrome.canUpdate {
-        entries.append(.action(title: "Check for Updates", selector: #selector(AppDelegate.checkForUpdates)))
     }
     entries.append(.action(title: "Quit Headroom", selector: #selector(AppDelegate.quit), key: "q"))
     return entries
@@ -239,39 +236,6 @@ final class NoticeView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         text.draw(with: bounds.insetBy(dx: MenuMetrics.inset, dy: 4), options: Self.drawing)
-    }
-}
-
-/// The app's version on the left and how updating is going on the right,
-/// laid out like a provider heading.
-final class AboutView: NSView {
-    private let version: NSAttributedString
-    private let status: NSAttributedString?
-
-    init(status: String?, detail: String?) {
-        version = NSAttributedString(string: "Headroom \(appVersion)", attributes: [
-            .font: NSFont.menuFont(ofSize: 13), .foregroundColor: NSColor.disabledControlTextColor,
-        ])
-        self.status = status.map {
-            NSAttributedString(string: $0, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor])
-        }
-        super.init(frame: NSRect(x: 0, y: 0, width: MenuMetrics.width, height: 22))
-        toolTip = detail
-        // Drawn rather than titled, so VoiceOver needs telling what it says.
-        setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
-        setAccessibilityLabel([version.string, status].compactMap { $0 }.joined(separator: ", "))
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let left = version.size()
-        version.draw(at: NSPoint(x: MenuMetrics.inset, y: (bounds.height - left.height) / 2))
-        if let status {
-            let right = status.size()
-            status.draw(at: NSPoint(x: bounds.width - MenuMetrics.inset - right.width, y: (bounds.height - right.height) / 2))
-        }
     }
 }
 

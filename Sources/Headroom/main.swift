@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Runs while the menu is open, so "12s ago" and the countdowns move.
     private var ageTicker: Timer?
     private let updates = UpdateController()
-    private lazy var settings = SettingsModel(engine: engine, commandLineTool: commandLineTool) { [weak self] in self?.render() }
+    private lazy var settings = SettingsModel(engine: engine, updates: updates, commandLineTool: commandLineTool) { [weak self] in self?.render() }
     private var settingsWindow: NSWindow?
     /// Only an installed app manages the link: a build run from a checkout
     /// would point it into .build.
@@ -39,7 +39,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.render()
             if self?.settingsWindow?.isVisible == true { self?.settings.objectWillChange.send() }
         }
-        updates.onChange = { [weak self] in self?.render() }
+        updates.onChange = { [weak self] in
+            self?.render()
+            if self?.settingsWindow?.isVisible == true { self?.settings.objectWillChange.send() }
+        }
         commandLineTool?.repairIfStale()
 
         render()
@@ -165,10 +168,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func restartToUpdate() {
         updates.restart()
-    }
-
-    @objc func checkForUpdates() {
-        updates.check()
     }
 
     @objc func quit() {

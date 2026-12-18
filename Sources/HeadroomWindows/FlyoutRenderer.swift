@@ -13,7 +13,6 @@ enum FlyoutRenderer {
 
     enum ActionID: Equatable {
         case settings
-        case checkUpdates
         case restartToUpdate
         case quit
     }
@@ -35,7 +34,6 @@ enum FlyoutRenderer {
         case notice(String, height: Float)
         case separator
         case action(title: String, id: ActionID)
-        case about(version: String, status: String?)
 
         var height: Float {
             switch self {
@@ -44,7 +42,6 @@ enum FlyoutRenderer {
             case .notice(_, let h): return h
             case .separator: return 11
             case .action: return 26
-            case .about: return 24
             }
         }
     }
@@ -60,16 +57,10 @@ enum FlyoutRenderer {
     static func buildLayout(
         engine: Engine,
         chrome: MenuChrome,
-        appVersion: String,
         now: Date,
         measureCanvas: Canvas
     ) -> Layout {
         var rows: [Row] = []
-        func addNotice(_ notice: String) {
-            let text = "⚠ " + notice
-            let measured = measureCanvas.measureText(text, size: 11, maxWidth: baseWidth - inset * 2, wrap: true)
-            rows.append(.notice(text, height: ceil(measured.height) + 10))
-        }
 
         for section in MenuSection.build(engine: engine, now: now) {
             rows.append(.header(
@@ -86,19 +77,19 @@ enum FlyoutRenderer {
                 rows.append(.limit(limit, stale: section.stale, showPace: chrome.showPace, remaining: chrome.showRemaining))
             }
 
-            if let notice = section.notice { addNotice(notice) }
+            if let notice = section.notice {
+                let text = "⚠ " + notice
+                let measured = measureCanvas.measureText(text, size: 11, maxWidth: baseWidth - inset * 2, wrap: true)
+                rows.append(.notice(text, height: ceil(measured.height) + 10))
+            }
 
             rows.append(.separator)
         }
 
         rows.append(.action(title: "Settings…", id: .settings))
         rows.append(.separator)
-        rows.append(.about(version: "Headroom \(appVersion)", status: chrome.updateStatus))
-        if let detail = chrome.updateDetail { addNotice(detail) }
         if chrome.updateReady {
             rows.append(.action(title: "Restart to Update", id: .restartToUpdate))
-        } else if chrome.canUpdate {
-            rows.append(.action(title: "Check for Updates", id: .checkUpdates))
         }
         rows.append(.action(title: "Quit Headroom", id: .quit))
 
@@ -302,21 +293,6 @@ enum FlyoutRenderer {
                     x: sx(inset), y: sy(y + 4), w: s(layout.width - inset * 2), h: s(h - 6),
                     size: s(12.5), color: theme.primaryText
                 )
-
-            case .about(let version, let status):
-                canvas.drawText(
-                    version,
-                    x: sx(inset), y: sy(y + 4), w: s(layout.width - inset * 2), h: s(18),
-                    size: s(12.0), color: theme.tertiaryText
-                )
-                if let status {
-                    canvas.drawText(
-                        status,
-                        x: sx(inset), y: sy(y + 5), w: s(layout.width - inset * 2), h: s(16),
-                        size: s(11.0), color: theme.tertiaryText,
-                        align: GDIPlus.stringAlignmentFar, ellipsis: false
-                    )
-                }
             }
         }
     }
@@ -327,7 +303,6 @@ enum FlyoutRenderer {
     static func renderPNG(
         engine: Engine,
         chrome: MenuChrome,
-        appVersion: String,
         to path: String,
         dark: Bool,
         now: Date = Date()
@@ -338,7 +313,6 @@ enum FlyoutRenderer {
         let layout = buildLayout(
             engine: engine,
             chrome: chrome,
-            appVersion: appVersion,
             now: now,
             measureCanvas: measure
         )

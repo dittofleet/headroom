@@ -39,7 +39,7 @@ final class AppController: Win32Window {
         let tool = CLILink(appDir: InstalledApp.directoryURL)
         return FileManager.default.fileExists(atPath: tool.binary.path) ? tool : nil
     }()
-    private lazy var settings = SettingsWindow(engine: engine, commandLineTool: commandLineTool) { [weak self] in self?.render() }
+    private lazy var settings = SettingsWindow(engine: engine, updates: updates, commandLineTool: commandLineTool) { [weak self] in self?.render() }
 
     init(engine: Engine, appVersion: String) {
         self.engine = engine
@@ -75,7 +75,7 @@ final class AppController: Win32Window {
         }
         guard let hwnd else { return }
 
-        flyout.configure(engine: engine, appVersion: appVersion) { [weak self] in
+        flyout.configure(engine: engine) { [weak self] in
             self?.chrome ?? MenuChrome()
         }
         flyout.onAction = { [weak self] action in self?.handleAction(action) }
@@ -91,7 +91,10 @@ final class AppController: Win32Window {
             self?.render()
             self?.settings.refreshIfVisible()
         }
-        updates.onChange = { [weak self] in self?.render() }
+        updates.onChange = { [weak self] in
+            self?.render()
+            self?.settings.refreshIfVisible()
+        }
         commandLineTool?.repairIfStale()
 
         render(forceIcon: true)
@@ -172,8 +175,6 @@ final class AppController: Win32Window {
         switch action {
         case .settings:
             settings.show()
-        case .checkUpdates:
-            updates.check()
         case .restartToUpdate:
             updates.restart()
         case .quit:

@@ -57,10 +57,7 @@ extension MenuChrome {
     @MainActor
     public static func current(updates: DesktopUpdateController) -> MenuChrome {
         MenuChrome(
-            updateStatus: updates.status,
-            updateDetail: updates.detail,
             updateReady: updates.installed != nil,
-            canUpdate: updates.canUpdate,
             showPace: Preferences.showPace,
             showNumbers: Preferences.showNumbers,
             showRemaining: Preferences.showRemaining,

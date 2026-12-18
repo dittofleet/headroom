@@ -110,6 +110,9 @@ MainActor.assumeIsolated {
             showRemaining: Preferences.showRemaining,
             startAtLogin: LoginItem.isEnabled,
             cliToolState: demo ? .missing : nil,
+            updateStatus: arguments.contains("--update-ready") ? "v0.0.2 is ready" : nil,
+            updateReady: arguments.contains("--update-ready"),
+            canUpdate: demo,
             loggingInServiceID: nil
         )
         let ok = SettingsRenderer.renderPNG(engine: engine, state: state, to: path, dark: dark, now: now)
@@ -125,17 +128,14 @@ MainActor.assumeIsolated {
         let demo = arguments.contains("--demo")
         let dark = arguments.contains("--dark") || (!arguments.contains("--light") && Theme.currentApp.isDark)
         let engine = demo ? makeDemoEngine(now: now) : Engine(providers: appAccounts(), cacheFile: cacheFile)
-        var chrome = MenuChrome(
+        let chrome = MenuChrome(
+            updateReady: arguments.contains("--update-ready"),
             showPace: Preferences.showPace,
             showNumbers: Preferences.showNumbers,
             showRemaining: Preferences.showRemaining,
             menuBarLimits: Preferences.menuBarLimits
         )
-        if arguments.contains("--update-ready") {
-            chrome.updateReady = true
-            chrome.updateStatus = "v0.0.2 is ready"
-        }
-        let ok = FlyoutRenderer.renderPNG(engine: engine, chrome: chrome, appVersion: appVersion, to: path, dark: dark, now: now)
+        let ok = FlyoutRenderer.renderPNG(engine: engine, chrome: chrome, to: path, dark: dark, now: now)
         if !ok {
             writeStderr("render failed: could not write PNG to \(path)")
             exit(1)

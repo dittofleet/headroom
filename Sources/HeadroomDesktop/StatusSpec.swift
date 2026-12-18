@@ -3,29 +3,20 @@ import HeadroomCore
 
 /// The parts of the menu / flyout that don't come from the engine.
 public struct MenuChrome: Equatable, Sendable {
-    public var updateStatus: String?
-    public var updateDetail: String?
     public var updateReady: Bool
-    public var canUpdate: Bool
     public var showPace: Bool
     public var showNumbers: Bool
     public var showRemaining: Bool
     public var menuBarLimits: [String: String]
 
     public init(
-        updateStatus: String? = nil,
-        updateDetail: String? = nil,
         updateReady: Bool = false,
-        canUpdate: Bool = false,
         showPace: Bool = true,
         showNumbers: Bool = true,
         showRemaining: Bool = false,
         menuBarLimits: [String: String] = [:]
     ) {
-        self.updateStatus = updateStatus
-        self.updateDetail = updateDetail
         self.updateReady = updateReady
-        self.canUpdate = canUpdate
         self.showPace = showPace
         self.showNumbers = showNumbers
         self.showRemaining = showRemaining
