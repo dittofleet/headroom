@@ -17,6 +17,12 @@ public final class DesktopSettings {
     private var signIn: LoopbackSignIn?
     private var detectingDirectories = false
 
+    /// Whether quitting now could lose a login: one in the browser, or one a
+    /// fetch is renewing.
+    public var isBusy: Bool {
+        loggingIn != nil || engine.providers.contains(where: engine.isFetching)
+    }
+
     public init(engine: Engine, onChange: @escaping () -> Void = {}) {
         self.engine = engine
         self.onChange = onChange

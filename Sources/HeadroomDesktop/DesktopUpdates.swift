@@ -9,8 +9,9 @@ public protocol AppUpdater: Sendable {
 }
 
 /// Keeps the installed desktop app current: checks every 6 hours and installs
-/// newer releases in the background. Never restarts on its own: callers offer
-/// "Restart to Update" once `installed` is set.
+/// newer releases in the background. Callers restart onto it once
+/// `restartsItself` and the app is idle, and offer "Restart to Update" until
+/// then.
 @MainActor
 public final class DesktopUpdateController {
     public static let checkInterval: TimeInterval = 6 * 3600
@@ -43,7 +44,11 @@ public final class DesktopUpdateController {
 
     public var canUpdate: Bool { updater != nil }
 
-    /// Whether `tick` checks on its own. `check` works either way.
+    /// Whether an update is installed and may take over without being asked.
+    public var restartsItself: Bool { automatic && installed != nil }
+
+    /// Whether to check and restart without being asked. `check` works either
+    /// way.
     public var automatic: Bool {
         get { store.bool(forKey: Self.automaticKey, default: true) }
         set { store.set(newValue, forKey: Self.automaticKey); onChange?() }
